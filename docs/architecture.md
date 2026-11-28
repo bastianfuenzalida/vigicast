@@ -116,11 +116,16 @@ player ──fetch──► core GET /live-annotated/{id} ──► frigate:5000
   a 1–10 fps y 120–1080 px. El MJPEG sale de los cuadros de detección, así que la resolución real es
   la de detección.
 - El upstream se aborta cuando el cliente se desconecta (`close` del ServerResponse).
+- En el player, cada cuadro es un object URL: como máximo hay dos vivos (el mostrado y el que se
+  decodifica; si llega otro mientras tanto se descarta). Se revocan al cambiar de cuadro y al
+  ocultar, y el reader del `fetch` se cancela al ocultar (con `AbortController`).
+- Prueba del fallback: ver [frigate.md](frigate.md#probar-el-fallback-de-la-vista-con-detección).
 - El player lee el stream con `fetch()` y separa los JPEG (FFD8…FFD9) para vigilar cada cuadro: sin
   cuadros en 10 s reabre; tras 3 fallos seguidos cae a la vista MSE para esa cámara (10 min) y lo
   informa en el heartbeat (`annotatedFallback`). No se pre-calienta: se abre al mostrar y se cierra
   al ocultar.
 - `cameras.track_objects` define qué detecta y dibuja Frigate (`objects.track` = track_objects ∪
   objetos de las zonas); los objetos de cada zona siguen definiendo qué dispara. Si
-  `annotated_fps` > `detect_fps`, el generador sube `detect.fps` (máx. 10) y Sistema → Frigate lo
-  avisa como ajuste automático (más CPU).
+  `annotated_fps` > `detect_fps` **y al menos una regla habilitada usa `viewMode = "annotated"`
+  con esa cámara**, el generador sube `detect.fps` (máx. 10) y Sistema → Frigate lo avisa como
+  ajuste automático (más CPU). Sin esa regla, `detect.fps` no se toca.

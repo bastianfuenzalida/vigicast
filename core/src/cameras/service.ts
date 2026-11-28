@@ -1,6 +1,14 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import type { DB } from '../db/client.js';
-import { cameras, motionMasks, recorders, zones, type StreamKind } from '../db/schema.js';
+import {
+  cameras,
+  motionMasks,
+  recorders,
+  zones,
+  type StreamKind,
+  ruleSources,
+  rules,
+} from '../db/schema.js';
 import type { SecretBox } from '../lib/crypto.js';
 import { maskUrl } from '../lib/crypto.js';
 import { badRequest, notFound } from '../lib/errors.js';
@@ -129,6 +137,23 @@ export class CameraService {
     if (!jpeg) jpeg = await this.ffmpeg.snapshot(this.resolveUrls(cam).detect);
     this.snapshotCache.set(cameraId, { at: Date.now(), jpeg });
     return jpeg;
+  }
+
+  /** Cameras shown with viewMode "annotated" by at least one ENABLED rule. */
+  annotatedInUseIds(): Set<number> {
+    const rows = this.db
+      .select({ cameraId: ruleSources.cameraId })
+      .from(ruleSources)
+      .innerJoin(
+        rules,
+        and(
+          eq(rules.id, ruleSources.ruleId),
+          eq(rules.enabled, true),
+          eq(rules.viewMode, 'annotated'),
+        ),
+      )
+      .all();
+    return new Set(rows.map((r) => r.cameraId));
   }
 
   saveDetectSize(cameraId: number, width: number, height: number) {

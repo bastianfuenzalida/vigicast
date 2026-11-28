@@ -508,10 +508,16 @@
     });
     $('#banner').classList.remove('visible');
     pauseAds(false);
+    // MJPEG costs Frigate CPU: cancel the reader and free its frames right after the fade
+    // (skipping any that a new show_camera turned back on meanwhile).
+    setTimeout(function () {
+      Object.keys(annotated).forEach(function (id) {
+        if (!annotated[id].tile.classList.contains('on')) closeAnnotated(id);
+      });
+    }, 350);
     // close non-prewarmed streams once the fade is over
     setTimeout(function () {
       if (state.showing) return;
-      Object.keys(annotated).forEach(closeAnnotated);
       if (prev)
         prev.cameras.forEach(function (c) {
           var s = streams[c.id];
@@ -705,7 +711,14 @@
       }),
       annotated: Object.keys(annotated).map(function (id) {
         var a = annotated[id];
-        return { id: Number(id), state: a.state, frames: a.frames, failures: a.failures };
+        return {
+          id: Number(id),
+          state: a.state,
+          frames: a.frames,
+          dropped: a.dropped,
+          urlsAlive: a.urlsAlive,
+          failures: a.failures,
+        };
       }),
       // cameras whose annotated view failed 3 times and fell back to the MSE live view
       annotatedFallback: Object.keys(annotatedFallback).map(function (id) {
@@ -746,6 +759,23 @@
     requestAnimationFrame(loop);
   })(performance.now());
 
+  /** Chromium-only (performance.memory); other browsers show "n/d". */
+  function memoryText() {
+    var m = window.performance && performance.memory;
+    if (!m) return 'n/d';
+    var mb = function (b) {
+      return Math.round(b / 1048576) + ' MB';
+    };
+    return (
+      mb(m.usedJSHeapSize) +
+      ' / ' +
+      mb(m.totalJSHeapSize) +
+      ' (límite ' +
+      mb(m.jsHeapSizeLimit) +
+      ')'
+    );
+  }
+
   if (DEBUG) {
     var dbg = $('#debug');
     dbg.classList.remove('hidden');
@@ -779,14 +809,26 @@
             })
             .join(' '),
         'MJPEG: ' +
-          Object.keys(annotated)
+          (Object.keys(annotated)
             .map(function (id) {
-              return id + ':' + annotated[id].state + '/' + annotated[id].frames + 'f';
+              var x = annotated[id];
+              return (
+                id +
+                ':' +
+                x.state +
+                ' ' +
+                x.frames +
+                'f (' +
+                x.dropped +
+                ' desc.) urls=' +
+                x.urlsAlive
+              );
             })
-            .join(' ') +
+            .join('  ') || '—') +
           (Object.keys(annotatedFallback).length
             ? '  fallback→live: ' + Object.keys(annotatedFallback).join(',')
             : ''),
+        'Memoria JS: ' + memoryText(),
         'SW: ' + (navigator.serviceWorker && navigator.serviceWorker.controller ? 'activo' : 'no'),
       ];
       dbg.textContent = lines.join('\n');

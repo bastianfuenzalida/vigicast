@@ -100,3 +100,48 @@ Detector `cpu` (Sistema → Frigate → Detector) con 2 hilos, 5 fps de detecci�
 CPU también funciona en CPUs Intel con AVX2 y suele rendir mejor; prueba ambos y mira
 «FPS cámara / detección» en Sistema → Estado. `FRIGATE_SHM_SIZE=256mb` alcanza para ~8 cámaras a
 704×480.
+
+## Probar el fallback de la vista con detección
+
+**No detengas Frigate para esta prueba:** go2rtc vive dentro del contenedor de Frigate, así que al
+pararlo también cae el video «En vivo» (MSE) y no hay a qué volver. En su lugar se desactiva solo el
+proxy MJPEG de core con `ANNOTATED_MAX_PER_CAMERA=0`: toda petición a `/live-annotated/*` responde
+`503 too_many_streams` sin llegar a Frigate, mientras `/live/*` sigue funcionando.
+
+1. En el servidor, edita `deploy/.env`:
+   ```bash
+   cd ~/vigicast/deploy
+   sed -i 's/^ANNOTATED_MAX_PER_CAMERA=.*/ANNOTATED_MAX_PER_CAMERA=0/' .env
+   grep ANNOTATED .env          # → ANNOTATED_MAX_PER_CAMERA=0
+   docker compose up -d core    # recrea core con la variable nueva (no hace falta rebuild)
+   ```
+2. Comprueba el rechazo desde el panel: **Cámaras → 👁 Vista previa → Con detección** queda en negro
+   (en las herramientas del navegador, la petición `/live-annotated/<id>` responde `503`). La pestaña
+   **En vivo** debe seguir funcionando.
+3. En la TV abre `/player/?debug=1` (o recarga la pantalla con **Pantallas → Recargar**). Usa una
+   regla con «Vista en la TV: Con detección» y dispárala con **▶ Probar** (o la prueba rápida de
+   Inicio con duración ≥ 30 s).
+4. Resultado esperado en la TV, en unos 3–5 s (3 intentos fallidos con 1 s entre cada uno):
+   - la cámara aparece igual, pero con el video **En vivo** (sin recuadros), mismo layout y banner;
+   - la línea `MJPEG:` del debug muestra `fallback→live: <id>`;
+   - el siguiente heartbeat (≤ 15 s) trae `annotatedFallback: [{ id, at, reason: "HTTP 503" }]` y en
+     **Pantallas** la tarjeta de esa pantalla muestra «Con detección → En vivo (fallback)».
+5. Restaura el valor y recrea core:
+   ```bash
+   sed -i 's/^ANNOTATED_MAX_PER_CAMERA=.*/ANNOTATED_MAX_PER_CAMERA=4/' .env
+   docker compose up -d core
+   ```
+   Las pantallas que cayeron a «En vivo» reintentan la vista con detección a los 10 minutos, o de
+   inmediato si las recargas (**Pantallas → Recargar**).
+
+El watchdog de «10 s sin cuadros» no se puede aislar en el servidor sin afectar también el vivo
+(cualquier corte de Frigate corta go2rtc); queda cubierto por la lógica de reintentos del player, que
+cuenta igual un cierre, un error HTTP o un stream sin cuadros.
+
+### Memoria en el player
+
+Con `?debug=1` la línea `MJPEG:` muestra por cámara `estado N f (M desc.) urls=K`: cuadros recibidos,
+cuadros descartados porque el anterior seguía decodificándose y object URLs vivos. `urls` debe quedar
+en 1–2 mientras se ve la cámara y en 0 tras ocultarla. La línea `Memoria JS:` usa
+`performance.memory` (solo Chromium; en otros navegadores dice «n/d»): déjala unos minutos con la
+cámara visible y comprueba que el valor no crece de forma sostenida.

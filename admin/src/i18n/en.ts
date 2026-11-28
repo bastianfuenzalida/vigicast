@@ -206,8 +206,10 @@ const en: Dict = {
       'What Frigate detects and what is boxed in the “With detection” view. What TRIGGERS rules is still defined by each zone’s objects.',
     annotatedFps: 'Detection view FPS',
     annotatedFpsHint: 'Between 2 and 10. More FPS = smoother, more CPU.',
-    annotatedCpuWarning:
-      'Higher than the detection FPS ({det}): detection will be raised to {fps} FPS when applied to Frigate (more CPU).',
+    annotatedCpuWarningActive:
+      'Higher than the detection FPS ({det}) and an enabled rule uses “With detection” on this camera: when applied to Frigate, detection will be raised to {fps} FPS (more CPU).',
+    annotatedCpuWarningInactive:
+      'Higher than the detection FPS ({det}). Detection is only raised to {fps} FPS (more CPU) when an enabled rule uses “With detection” on this camera; none does right now.',
     annotated: 'With detection',
     annotatedHint: 'Frigate debug view with boxes. Requires the changes to be applied to Frigate.',
     detectSizeSaved: 'Detection resolution saved: {w}×{h}',
@@ -283,6 +285,7 @@ const en: Dict = {
     commandOffline: 'The screen is not connected',
     paired: 'Screen paired',
     chooseCamera: 'Choose a camera',
+    annotatedFallback: 'With detection → Live (fallback)',
   },
   content: {
     title: 'Content',

@@ -161,17 +161,40 @@ describe('generateFrigateConfig — vista con detección', () => {
     expect(trackedLabels({ trackObjects: [] }, [])).toEqual(['person']);
   });
 
-  it('annotatedFps > detect.fps sube detect.fps (máx. 10)', () => {
+  it('annotatedFps > detect.fps sube detect.fps (máx. 10) si una regla habilitada usa la vista', () => {
     const input = base();
     input.cameras[0].annotatedFps = 8; // detect 5 → 8
+    input.cameras[0].annotatedInUse = true;
     input.cameras[1].annotatedFps = 15; // detect 5 → capped 10
+    input.cameras[1].annotatedInUse = true;
     const cfg = parse(generateFrigateConfig(input));
     expect(cfg.cameras.cam2.detect.fps).toBe(8);
     expect(cfg.cameras.cam1.detect.fps).toBe(10);
-    expect(effectiveDetectFps({ detect: { fps: 7 }, annotatedFps: 3 })).toBe(7); // never lowers
+    // never lowers
+    expect(effectiveDetectFps({ detect: { fps: 7 }, annotatedFps: 3, annotatedInUse: true })).toBe(
+      7,
+    );
   });
 
-  it('matches snapshot with trackObjects and annotated fps', () => {
+  it('sin regla habilitada en modo "annotated" no toca detect.fps', () => {
+    const input = base();
+    input.cameras[0].annotatedFps = 10;
+    input.cameras[0].annotatedInUse = false;
+    input.cameras[1].annotatedFps = 10; // annotatedInUse undefined
+    const cfg = parse(generateFrigateConfig(input));
+    expect(cfg.cameras.cam2.detect.fps).toBe(5);
+    expect(cfg.cameras.cam1.detect.fps).toBe(5);
+  });
+
+  it('matches snapshot with trackObjects and annotated fps (in use)', () => {
+    const input = base();
+    input.cameras[0].trackObjects = ['person', 'car'];
+    input.cameras[0].annotatedFps = 8;
+    input.cameras[0].annotatedInUse = true;
+    expect(generateFrigateConfig(input)).toMatchSnapshot();
+  });
+
+  it('matches snapshot with trackObjects and annotated fps (not in use)', () => {
     const input = base();
     input.cameras[0].trackObjects = ['person', 'car'];
     input.cameras[0].annotatedFps = 8;

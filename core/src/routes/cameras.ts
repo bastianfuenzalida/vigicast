@@ -77,6 +77,8 @@ export function cameraRoutes(app: FastifyInstance, ctx: AppContext) {
       rtspSubEnc: undefined,
       urls: masked,
       zoneCount: ctx.cameras.zonesOf(c.id).length,
+      /** An enabled rule shows this camera "with detection" → annotatedFps may raise detect.fps. */
+      annotatedInUse: ctx.cameras.annotatedInUseIds().has(c.id),
     };
   };
 

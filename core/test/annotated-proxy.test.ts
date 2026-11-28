@@ -127,6 +127,20 @@ describe('annotated MJPEG proxy', () => {
     await waitFor(() => frigate.state.closed === 3);
   });
 
+  it('con maxPerCamera = 0 rechaza todo con 503 sin tocar Frigate (prueba de fallback)', async () => {
+    const zero = Fastify();
+    registerAnnotatedProxy(zero, {
+      frigateUrl: 'http://127.0.0.1:1',
+      maxPerCamera: 0,
+      authorize: () => true,
+      resolveCamera: () => ({ key: 'cam1', fps: 5, height: 480 }),
+    });
+    const res = await zero.inject({ method: 'GET', url: '/live-annotated/1' });
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({ error: 'too_many_streams' });
+    await zero.close();
+  });
+
   it('propaga 404 si Frigate no conoce la cámara', async () => {
     const r = await openStream(port, '/live-annotated/2', 'admin');
     expect(r.status).toBe(404);

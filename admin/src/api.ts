@@ -129,6 +129,8 @@ export interface Camera {
   detectFps: number;
   trackObjects: string[];
   annotatedFps: number;
+  /** An enabled rule shows this camera with viewMode "annotated". */
+  annotatedInUse: boolean;
   enabled: boolean;
   sortOrder: number;
   urls: { main?: string; sub?: string; detect?: string; view?: string };

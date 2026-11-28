@@ -76,6 +76,7 @@ export function ScreensPage() {
               currentMedia?: { url?: string };
               state?: string;
               resolution?: string;
+              annotatedFallback?: { id: number; reason?: string }[];
             } | null;
             return (
               <div key={s.id} className="card flex flex-col p-4">
@@ -104,6 +105,14 @@ export function ScreensPage() {
                     {st?.state ?? '—'} {st?.resolution ? `· ${st.resolution}` : ''}
                   </dd>
                 </dl>
+                {!!st?.annotatedFallback?.length && (
+                  <div className="mt-2 rounded bg-amber-50 px-2 py-1 text-xs text-amber-800">
+                    ⚠ {t('screens.annotatedFallback')}:{' '}
+                    {st.annotatedFallback
+                      .map((x) => `${camName(x.id)}${x.reason ? ` (${x.reason})` : ''}`)
+                      .join(', ')}
+                  </div>
+                )}
                 {s.runtime.showing && s.runtime.showing.cameraIds.length > 0 && (
                   <div className="mt-2 rounded bg-sky-50 px-2 py-1 text-xs text-sky-800">
                     📹{' '}

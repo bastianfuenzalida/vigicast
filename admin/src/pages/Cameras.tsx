@@ -34,6 +34,8 @@ type Form = {
   detectFps: number;
   trackObjects: string[];
   annotatedFps: number;
+  /** read-only, from the API */
+  annotatedInUse: boolean;
   enabled: boolean;
 };
 
@@ -53,6 +55,7 @@ const fromCamera = (c: Camera): Form => ({
   detectFps: c.detectFps,
   trackObjects: c.trackObjects?.length ? c.trackObjects : ['person'],
   annotatedFps: c.annotatedFps ?? 5,
+  annotatedInUse: !!c.annotatedInUse,
   enabled: c.enabled,
 });
 
@@ -94,6 +97,7 @@ export function CamerasPage() {
     detectFps: 5,
     trackObjects: ['person'],
     annotatedFps: 5,
+    annotatedInUse: false,
     enabled: true,
   });
 
@@ -226,6 +230,7 @@ function CameraForm({
   const save = async () => {
     const body = {
       ...f,
+      annotatedInUse: undefined,
       detectWidth: f.detectWidth || null,
       detectHeight: f.detectHeight || null,
       rtspMain: f.sourceType === 'rtsp' ? f.rtspMain : undefined,
@@ -412,10 +417,12 @@ function CameraForm({
         {f.annotatedFps > f.detectFps && (
           <div className="self-end rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
             ⚠{' '}
-            {t('cameras.annotatedCpuWarning', {
-              det: f.detectFps,
-              fps: Math.min(10, f.annotatedFps),
-            })}
+            {t(
+              f.annotatedInUse
+                ? 'cameras.annotatedCpuWarningActive'
+                : 'cameras.annotatedCpuWarningInactive',
+              { det: f.detectFps, fps: Math.min(10, f.annotatedFps) },
+            )}
           </div>
         )}
         <div className="sm:col-span-2">

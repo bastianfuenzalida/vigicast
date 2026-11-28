@@ -29,15 +29,21 @@ export interface FrigateCameraInput {
   trackObjects?: string[];
   /** FPS requested for the annotated MJPEG view. */
   annotatedFps?: number;
+  /** True when at least one ENABLED rule shows this camera with viewMode "annotated". */
+  annotatedInUse?: boolean;
 }
 
 export const MAX_DETECT_FPS = 10;
 
 /**
  * Detection FPS actually written: the debug MJPEG cannot show more frames than Frigate
- * detects, so annotatedFps raises detect.fps (capped at MAX_DETECT_FPS, more CPU).
+ * detects, so annotatedFps raises detect.fps (capped at MAX_DETECT_FPS, more CPU) — but only
+ * when an enabled rule actually uses the annotated view with this camera.
  */
-export function effectiveDetectFps(cam: Pick<FrigateCameraInput, 'detect' | 'annotatedFps'>) {
+export function effectiveDetectFps(
+  cam: Pick<FrigateCameraInput, 'detect' | 'annotatedFps' | 'annotatedInUse'>,
+) {
+  if (!cam.annotatedInUse) return cam.detect.fps;
   const wanted = Math.min(MAX_DETECT_FPS, cam.annotatedFps ?? 0);
   return Math.max(cam.detect.fps, wanted);
 }

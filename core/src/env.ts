@@ -23,8 +23,11 @@ const schema = z.object({
   /** Directory shared with Frigate's /config volume. */
   FRIGATE_CONFIG_DIR: str('./data/frigate-config'),
   FRIGATE_CONFIG_VERSION: str('0.17-0'),
-  /** Max simultaneous annotated (MJPEG) streams per camera; each one costs Frigate CPU. */
-  ANNOTATED_MAX_PER_CAMERA: z.preprocess(emptyToUndef, z.coerce.number().int().min(1).default(4)),
+  /**
+   * Max simultaneous annotated (MJPEG) streams per camera; each one costs Frigate CPU.
+   * 0 disables the annotated view (every request → 503): used to test the player fallback.
+   */
+  ANNOTATED_MAX_PER_CAMERA: z.preprocess(emptyToUndef, z.coerce.number().int().min(0).default(4)),
   FRIGATE_APPLY_TIMEOUT_S: z.preprocess(emptyToUndef, z.coerce.number().int().default(60)),
   MQTT_URL: str('mqtt://mosquitto:1883'),
   MQTT_USER: str(),

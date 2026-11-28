@@ -72,6 +72,7 @@ export class FrigateManager {
     const allMasks = this.db.select().from(motionMasks).all();
     const warnings: GeneratedConfig['warnings'] = [];
     const cams: FrigateCameraInput[] = [];
+    const annotated = this.cameras.annotatedInUseIds();
     for (const cam of this.cameras.list()) {
       if (!cam.enabled) continue;
       let urls;
@@ -93,6 +94,7 @@ export class FrigateManager {
         masks: allMasks.filter((mk) => mk.cameraId === cam.id),
         trackObjects: cam.trackObjects,
         annotatedFps: cam.annotatedFps,
+        annotatedInUse: annotated.has(cam.id),
       });
     }
     const mq = new URL(this.opts.mqttUrl);

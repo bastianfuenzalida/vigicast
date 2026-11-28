@@ -205,8 +205,10 @@ const es = {
       'Qué detecta Frigate y qué se dibuja en la vista «Con detección». Lo que DISPARA las reglas sigue definido por los objetos de cada zona.',
     annotatedFps: 'FPS de la vista con detección',
     annotatedFpsHint: 'Entre 2 y 10. Más FPS = más fluido, más CPU.',
-    annotatedCpuWarning:
-      'Es mayor que los FPS de detección ({det}): se subirá la detección a {fps} FPS al aplicar a Frigate (mayor uso de CPU).',
+    annotatedCpuWarningActive:
+      'Es mayor que los FPS de detección ({det}) y una regla habilitada usa «Con detección» con esta cámara: al aplicar a Frigate la detección subirá a {fps} FPS (mayor uso de CPU).',
+    annotatedCpuWarningInactive:
+      'Es mayor que los FPS de detección ({det}). Solo se subirá la detección a {fps} FPS (mayor uso de CPU) cuando una regla habilitada use «Con detección» con esta cámara; ahora ninguna lo hace.',
     annotated: 'Con detección',
     annotatedHint:
       'Vista de depuración de Frigate con recuadros. Requiere haber aplicado los cambios a Frigate.',
@@ -283,6 +285,7 @@ const es = {
     commandOffline: 'La pantalla no está conectada',
     paired: 'Pantalla emparejada',
     chooseCamera: 'Elige una cámara',
+    annotatedFallback: 'Con detección → En vivo (fallback)',
   },
   content: {
     title: 'Contenido',

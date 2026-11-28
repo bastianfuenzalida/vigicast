@@ -298,10 +298,14 @@
     this.wanted = false;
     this.failures = 0;
     this.lastFrameAt = 0;
-    this.frames = 0;
+    this.frames = 0; // frames received
+    this.dropped = 0; // frames skipped because the previous one was still decoding
+    this.urlsAlive = 0; // object URLs not yet revoked (should stay ≤ 2)
     this.ctrl = null;
+    this.reader = null;
     this.retryTimer = null;
-    this.objectUrl = null;
+    this.shownUrl = null; // object URL currently displayed
+    this.pendingUrl = null; // object URL being decoded by the <img>
 
     var tile = document.createElement('div');
     tile.className = 'tile annotated';
@@ -322,10 +326,38 @@
     this.stateEl = st;
 
     var self = this;
+    // A frame is decoded: the previously shown one can be freed.
+    img.onload = function () {
+      if (!self.pendingUrl) return;
+      self.revoke(self.shownUrl);
+      self.shownUrl = self.pendingUrl;
+      self.pendingUrl = null;
+    };
+    // Corrupt frame: free it and keep showing the previous one.
+    img.onerror = function () {
+      if (!self.pendingUrl) return;
+      self.revoke(self.pendingUrl);
+      self.pendingUrl = null;
+    };
     this.watchdog = setInterval(function () {
       if (self.wanted && self.ctrl && Date.now() - self.lastFrameAt > STALL_MS) self.fail('stall');
     }, 2000);
   }
+
+  AnnotatedStream.prototype.revoke = function (url) {
+    if (!url) return;
+    URL.revokeObjectURL(url);
+    this.urlsAlive--;
+  };
+
+  /** Frees every object URL and blanks the image (on stop / hide / destroy). */
+  AnnotatedStream.prototype.releaseFrames = function () {
+    this.img.removeAttribute('src');
+    this.revoke(this.pendingUrl);
+    this.revoke(this.shownUrl);
+    this.pendingUrl = null;
+    this.shownUrl = null;
+  };
 
   AnnotatedStream.prototype.setState = function (s, text) {
     this.state = s;
@@ -344,7 +376,17 @@
     if (!this.ctrl && !this.retryTimer) this.connect();
   };
 
+  /** Cancels the body reader and aborts the fetch (closes the connection to core/Frigate). */
   AnnotatedStream.prototype.abort = function () {
+    if (this.reader) {
+      var r = this.reader;
+      this.reader = null;
+      try {
+        r.cancel().catch(function () {});
+      } catch (e) {
+        /* ignore */
+      }
+    }
     if (this.ctrl) {
       var c = this.ctrl;
       this.ctrl = null;
@@ -361,9 +403,7 @@
     clearTimeout(this.retryTimer);
     this.retryTimer = null;
     this.abort();
-    this.img.removeAttribute('src');
-    if (this.objectUrl) URL.revokeObjectURL(this.objectUrl);
-    this.objectUrl = null;
+    this.releaseFrames();
     this.setState('idle');
   };
 
@@ -393,16 +433,20 @@
     }, 1000);
   };
 
+  /**
+   * At most two object URLs are alive: the one shown and the one decoding. If a frame arrives
+   * while the previous is still decoding (slow device), it is dropped instead of queued.
+   */
   AnnotatedStream.prototype.showFrame = function (bytes) {
-    var url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
-    var prev = this.objectUrl;
-    this.objectUrl = url;
-    this.img.onload = function () {
-      if (prev) URL.revokeObjectURL(prev);
-    };
-    this.img.src = url;
     this.lastFrameAt = Date.now();
     this.frames++;
+    if (this.pendingUrl) {
+      this.dropped++;
+    } else {
+      this.pendingUrl = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+      this.urlsAlive++;
+      this.img.src = this.pendingUrl;
+    }
     if (this.state !== 'playing') {
       this.failures = 0;
       this.setState('playing');
@@ -425,11 +469,13 @@
     fetch(this.opts.url + q, { signal: ctrl.signal, credentials: 'same-origin', cache: 'no-store' })
       .then(function (res) {
         if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
+        if (self.ctrl !== ctrl) return res.body && res.body.cancel();
         var reader = res.body.getReader();
+        self.reader = reader;
         var buf = new Uint8Array(0);
         function pump() {
           return reader.read().then(function (r) {
-            if (self.ctrl !== ctrl) return reader.cancel();
+            if (self.ctrl !== ctrl) return reader.cancel().catch(function () {});
             if (r.done) throw new Error('ended');
             var next = new Uint8Array(buf.length + r.value.length);
             next.set(buf, 0);
