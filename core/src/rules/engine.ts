@@ -1,4 +1,4 @@
-import type { PipPosition, RuleMode, ScheduleWindow } from '../db/schema.js';
+import type { PipPosition, RuleMode, ScheduleWindow, ViewMode } from '../db/schema.js';
 import type { TriggerEvent } from '../triggers/types.js';
 
 export interface EngineRule {
@@ -17,6 +17,7 @@ export interface EngineRule {
   bannerText: string | null;
   sound: string;
   pauseAds: boolean;
+  viewMode: ViewMode;
   /**
    * Hard limit for a single activation (safety net if the "0"/inactive message is lost).
    * 0 = no limit. Default 300 000 (5 min).
@@ -35,6 +36,7 @@ export interface ScreenDisplay {
   bannerText: string | null;
   sound: string;
   pauseAds: boolean;
+  viewMode: ViewMode;
 }
 
 export interface DisplayChange {
@@ -220,6 +222,7 @@ export class RuleEngine {
         bannerText: rule.bannerText,
         sound: rule.sound,
         pauseAds: rule.pauseAds,
+        viewMode: rule.viewMode,
       });
     }
 

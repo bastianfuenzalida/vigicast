@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { eq, max } from 'drizzle-orm';
 import { z } from 'zod';
+import { TRACKABLE_LABELS } from '../db/schema.js';
 import type { AppContext } from '../context.js';
 import { cameras, motionMasks, recorders, zones } from '../db/schema.js';
 import { audit } from '../auth/audit.js';
@@ -30,6 +31,12 @@ const cameraBody = z
     detectWidth: z.number().int().min(160).max(3840).nullish(),
     detectHeight: z.number().int().min(120).max(2160).nullish(),
     detectFps: z.number().int().min(1).max(30).default(5),
+    trackObjects: z
+      .array(z.enum(TRACKABLE_LABELS))
+      .min(1)
+      .max(TRACKABLE_LABELS.length)
+      .default(['person']),
+    annotatedFps: z.number().int().min(2).max(10).default(5),
     enabled: z.boolean().default(true),
     sortOrder: z.number().int().optional(),
   })
@@ -45,10 +52,7 @@ const cameraBody = z
 const zoneBody = z.object({
   name: z.string().trim().min(1).max(60),
   points: polygon,
-  objects: z
-    .array(z.enum(['person', 'dog', 'cat', 'car', 'bicycle', 'motorcycle']))
-    .min(1)
-    .default(['person']),
+  objects: z.array(z.enum(TRACKABLE_LABELS)).min(1).default(['person']),
   minScore: z.number().min(0.1).max(0.99).default(0.6),
   inertia: z.number().int().min(1).max(30).default(3),
   color: z
@@ -108,6 +112,8 @@ export function cameraRoutes(app: FastifyInstance, ctx: AppContext) {
       detectWidth: b.detectWidth ?? null,
       detectHeight: b.detectHeight ?? null,
       detectFps: b.detectFps,
+      trackObjects: [...new Set(b.trackObjects)],
+      annotatedFps: b.annotatedFps,
       enabled: b.enabled,
       updatedAt: Date.now(),
     };

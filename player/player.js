@@ -336,8 +336,54 @@
   }
 
   // ------------------------------------------------------------------ cameras
-  var streams = {}; // cameraId -> LiveStream
+  var streams = {}; // cameraId -> LiveStream (MSE)
+  var annotated = {}; // cameraId -> AnnotatedStream (MJPEG with boxes); never pre-warmed
+  var annotatedFallback = {}; // cameraId -> { at, reason }: fell back to MSE after 3 failures
+  var FALLBACK_RETRY_MS = 10 * 60 * 1000;
   var camsEl = $('#cams');
+
+  function useAnnotated(cam) {
+    if (cam.viewMode !== 'annotated' || !window.VigiLive.AnnotatedStream) return false;
+    var fb = annotatedFallback[cam.id];
+    if (fb && Date.now() - fb.at < FALLBACK_RETRY_MS) return false;
+    delete annotatedFallback[cam.id];
+    return true;
+  }
+
+  function ensureAnnotated(cam) {
+    var a = annotated[cam.id];
+    if (!a) {
+      a = new window.VigiLive.AnnotatedStream({
+        cameraId: cam.id,
+        name: cam.name,
+        url: cam.annotatedUrl || '/live-annotated/' + cam.id,
+        token: getToken(),
+        onFallback: function (reason) {
+          annotatedFallback[cam.id] = { at: Date.now(), reason: reason };
+          heartbeat.last = 0; // report it in the next heartbeat tick
+          // re-render the current display: this camera now uses the MSE view
+          if (
+            state.showing &&
+            state.showing.cameras.some(function (c) {
+              return c.id === cam.id;
+            })
+          ) {
+            showCamera(state.showing);
+          }
+        },
+      });
+      annotated[cam.id] = a;
+      camsEl.appendChild(a.tile);
+    } else if (cam.name) a.setName(cam.name);
+    return a;
+  }
+
+  function closeAnnotated(id) {
+    var a = annotated[id];
+    if (!a) return;
+    a.destroy();
+    delete annotated[id];
+  }
 
   function ensureStream(cam) {
     var s = streams[cam.id];
@@ -411,20 +457,35 @@
     var mode = msg.mode || 'full';
     camsEl.className = 'mode-' + mode + ' pos-' + ((msg.pip && msg.pip.position) || 'br');
     camsEl.style.setProperty('--pip-w', ((msg.pip && msg.pip.size) || 35) + 'vw');
-    var ids = {};
+    var liveIds = {};
+    var annotIds = {};
     var onTiles = [];
     (msg.cameras || []).forEach(function (c, i) {
       if (mode !== 'split' && i > 0) return;
-      ids[c.id] = true;
-      var s = ensureStream(c);
-      s.start();
-      clearTileStyles(s.tile);
-      s.tile.classList.add('on');
-      onTiles.push(s.tile);
+      var tile;
+      if (useAnnotated(c)) {
+        annotIds[c.id] = true;
+        var a = ensureAnnotated(c);
+        a.start();
+        tile = a.tile;
+      } else {
+        liveIds[c.id] = true;
+        var s = ensureStream(c);
+        s.start();
+        tile = s.tile;
+      }
+      clearTileStyles(tile);
+      tile.classList.add('on');
+      onTiles.push(tile);
     });
     if (mode === 'split') layoutSplit(onTiles);
     Object.keys(streams).forEach(function (id) {
-      if (!ids[id]) streams[id].tile.classList.remove('on');
+      if (!liveIds[id]) streams[id].tile.classList.remove('on');
+    });
+    Object.keys(annotated).forEach(function (id) {
+      if (annotIds[id]) return;
+      annotated[id].tile.classList.remove('on');
+      closeAnnotated(id); // MJPEG is opened on show and closed on hide
     });
     var banner = $('#banner');
     if (msg.banner) {
@@ -442,11 +503,15 @@
     Object.keys(streams).forEach(function (id) {
       streams[id].tile.classList.remove('on');
     });
+    Object.keys(annotated).forEach(function (id) {
+      annotated[id].tile.classList.remove('on');
+    });
     $('#banner').classList.remove('visible');
     pauseAds(false);
     // close non-prewarmed streams once the fade is over
     setTimeout(function () {
       if (state.showing) return;
+      Object.keys(annotated).forEach(closeAnnotated);
       if (prev)
         prev.cameras.forEach(function (c) {
           var s = streams[c.id];
@@ -638,6 +703,18 @@
       streams: Object.keys(streams).map(function (id) {
         return { id: Number(id), state: streams[id].state };
       }),
+      annotated: Object.keys(annotated).map(function (id) {
+        var a = annotated[id];
+        return { id: Number(id), state: a.state, frames: a.frames, failures: a.failures };
+      }),
+      // cameras whose annotated view failed 3 times and fell back to the MSE live view
+      annotatedFallback: Object.keys(annotatedFallback).map(function (id) {
+        return {
+          id: Number(id),
+          at: annotatedFallback[id].at,
+          reason: annotatedFallback[id].reason,
+        };
+      }),
       resolution: window.innerWidth + 'x' + window.innerHeight,
       fps: fps.value,
       latencyMs: state.latencyMs,
@@ -701,6 +778,15 @@
               return id + ':' + streams[id].state;
             })
             .join(' '),
+        'MJPEG: ' +
+          Object.keys(annotated)
+            .map(function (id) {
+              return id + ':' + annotated[id].state + '/' + annotated[id].frames + 'f';
+            })
+            .join(' ') +
+          (Object.keys(annotatedFallback).length
+            ? '  fallback→live: ' + Object.keys(annotatedFallback).join(',')
+            : ''),
         'SW: ' + (navigator.serviceWorker && navigator.serviceWorker.controller ? 'activo' : 'no'),
       ];
       dbg.textContent = lines.join('\n');

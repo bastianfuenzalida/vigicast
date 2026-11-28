@@ -10,6 +10,7 @@
  *  - settings.installationId identifies this appliance for licensing / multi-site (phase 3).
  * All timestamps are epoch milliseconds (INTEGER).
  */
+import { sql } from 'drizzle-orm';
 import {
   sqliteTable,
   text,
@@ -26,6 +27,21 @@ export type StreamKind = 'main' | 'sub';
 export type Role = 'admin' | 'operator';
 export type RuleMode = 'full' | 'pip' | 'split';
 export type PipPosition = 'tl' | 'tr' | 'bl' | 'br';
+export type ViewMode = 'live' | 'annotated';
+
+/** COCO labels selectable in the panel (person, car, motorcycle, bicycle, truck, bus, dog, cat, bird). */
+export const TRACKABLE_LABELS = [
+  'person',
+  'car',
+  'motorcycle',
+  'bicycle',
+  'truck',
+  'bus',
+  'dog',
+  'cat',
+  'bird',
+] as const;
+export type TrackableLabel = (typeof TRACKABLE_LABELS)[number];
 export interface ScheduleWindow {
   /** 0 = Sunday … 6 = Saturday. Empty = every day. */
   days: number[];
@@ -124,6 +140,16 @@ export const cameras = sqliteTable('cameras', {
   detectWidth: integer('detect_width'),
   detectHeight: integer('detect_height'),
   detectFps: integer('detect_fps').notNull().default(5),
+  /**
+   * COCO labels Frigate detects and draws on this camera (objects.track = this ∪ zone objects).
+   * Zone objects define what TRIGGERS; this only defines what is detected/boxed.
+   */
+  trackObjects: text('track_objects', { mode: 'json' })
+    .$type<string[]>()
+    .notNull()
+    .default(sql`'["person"]'`),
+  /** FPS of the annotated (bounding boxes) MJPEG view, 2–10. */
+  annotatedFps: integer('annotated_fps').notNull().default(5),
   enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
   sortOrder: integer('sort_order').notNull().default(0),
   createdAt: integer('created_at').notNull().$defaultFn(now),
@@ -260,6 +286,8 @@ export const rules = sqliteTable('rules', {
   prewarm: integer('prewarm', { mode: 'boolean' }).notNull().default(true),
   /** Safety cut-off for one activation, in seconds (0 = no limit). */
   maxShowSeconds: integer('max_show_seconds').notNull().default(300),
+  /** live = MSE via go2rtc (smooth); annotated = Frigate debug MJPEG with bounding boxes. */
+  viewMode: text('view_mode').$type<ViewMode>().notNull().default('live'),
   createdAt: integer('created_at').notNull().$defaultFn(now),
   updatedAt: integer('updated_at').notNull().$defaultFn(now),
 });

@@ -30,6 +30,7 @@ export function loadEngineRules(db: DB): EngineRule[] {
       bannerText: r.bannerText,
       sound: r.sound,
       pauseAds: r.pauseAds,
+      viewMode: r.viewMode,
       maxShowMs: r.maxShowSeconds * 1000,
     }));
 }

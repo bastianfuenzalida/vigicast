@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import WebSocket from 'ws';
 import type { AppContext } from '../context.js';
 import { PlayerHub } from '../players/hub.js';
@@ -10,6 +10,16 @@ import { viewStreamKey } from '../frigate/generator.js';
  * to them through rules; panel users authenticate with their session.
  * go2rtc itself is never exposed outside the docker network.
  */
+/**
+ * Shared by /live and /live-annotated: panel users (any role) may open any camera; a player
+ * only the cameras of the rules targeting its screen (or a camera it was told to show).
+ */
+export function canViewCamera(ctx: AppContext, req: FastifyRequest, cameraId: number): boolean {
+  if (req.user) return true;
+  const screenId = ctx.players.screenIdForToken(PlayerHub.tokenFromRequest(req));
+  return screenId !== null && ctx.players.canScreenView(screenId, cameraId);
+}
+
 export function registerLiveProxy(app: FastifyInstance, ctx: AppContext) {
   const wsBase = ctx.env.GO2RTC_URL.replace(/^http/, 'ws');
 
@@ -18,13 +28,7 @@ export function registerLiveProxy(app: FastifyInstance, ctx: AppContext) {
     { websocket: true },
     (client, req) => {
       const cameraId = Number(req.params.cameraId);
-      let allowed = false;
-      if (req.user) allowed = true;
-      else {
-        const screenId = ctx.players.screenIdForToken(PlayerHub.tokenFromRequest(req));
-        allowed = screenId !== null && ctx.players.canScreenView(screenId, cameraId);
-      }
-      if (!allowed || !Number.isInteger(cameraId)) {
+      if (!Number.isInteger(cameraId) || !canViewCamera(ctx, req, cameraId)) {
         client.close(4401, 'unauthorized');
         return;
       }

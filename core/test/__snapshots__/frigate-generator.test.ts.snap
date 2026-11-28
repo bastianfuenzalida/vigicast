@@ -241,3 +241,105 @@ cameras:
 version: 0.17-0
 "
 `;
+
+exports[`generateFrigateConfig — vista con detección > matches snapshot with trackObjects and annotated fps 1`] = `
+"# Generado por VigiCast — NO editar a mano: los cambios se sobrescriben al aplicar.
+mqtt:
+  enabled: true
+  host: mosquitto
+  port: 1883
+  topic_prefix: frigate
+  client_id: frigate
+  user: "{FRIGATE_MQTT_USER}"
+  password: "{FRIGATE_MQTT_PASSWORD}"
+detectors:
+  cpu1:
+    type: cpu
+    num_threads: 3
+record:
+  enabled: false
+snapshots:
+  enabled: true
+  bounding_box: true
+  retain:
+    default: 7
+birdseye:
+  enabled: false
+go2rtc:
+  streams:
+    cam1_det:
+      - rtsp://admin:pw@192.168.1.108:554/cam/realmonitor?channel=1&subtype=1
+    cam1_view:
+      - rtsp://admin:pw@192.168.1.108:554/cam/realmonitor?channel=1&subtype=0
+    cam2_det:
+      - rtsp://admin:s3cr%3Et@192.168.1.108:554/cam/realmonitor?channel=2&subtype=1
+    cam2_view:
+      - rtsp://admin:s3cr%3Et@192.168.1.108:554/cam/realmonitor?channel=2&subtype=1
+      - ffmpeg:cam2_view#video=h264
+cameras:
+  cam1:
+    enabled: true
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/cam1_det
+          input_args: preset-rtsp-restream
+          roles:
+            - detect
+    detect:
+      enabled: true
+      width: 640
+      height: 360
+      fps: 5
+    objects:
+      track:
+        - dog
+        - person
+      filters:
+        dog:
+          min_score: 0.5
+          threshold: 0.65
+        person:
+          min_score: 0.5
+          threshold: 0.65
+    motion:
+      mask:
+        - 0,0,0.3,0,0.3,0.1,0,0.1
+    zones:
+      zone7:
+        coordinates: 0.1,0.2,0.512,0.2,0.5,0.9
+        inertia: 3
+        objects:
+          - dog
+          - person
+        filters:
+          dog:
+            threshold: 0.65
+          person:
+            threshold: 0.65
+  cam2:
+    enabled: true
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/cam2_det
+          input_args: preset-rtsp-restream
+          roles:
+            - detect
+    detect:
+      enabled: true
+      width: 704
+      height: 480
+      fps: 8
+    objects:
+      track:
+        - car
+        - person
+      filters:
+        car:
+          min_score: 0.5
+          threshold: 0.6
+        person:
+          min_score: 0.5
+          threshold: 0.6
+version: 0.17-0
+"
+`;

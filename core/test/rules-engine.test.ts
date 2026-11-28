@@ -18,6 +18,7 @@ const rule = (over: Partial<EngineRule> = {}): EngineRule => ({
   sound: 'none',
   pauseAds: false,
   maxShowMs: DEFAULT_MAX_SHOW_MS,
+  viewMode: 'live',
   ...over,
 });
 

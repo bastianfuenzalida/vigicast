@@ -38,7 +38,13 @@ export type ScreenCommand =
   | { type: 'reload' }
   | { type: 'identify' }
   | { type: 'hide_camera' }
-  | { type: 'show_camera'; cameraId: number; mode?: 'full' | 'pip'; durationSeconds?: number };
+  | {
+      type: 'show_camera';
+      cameraId: number;
+      mode?: 'full' | 'pip';
+      viewMode?: 'live' | 'annotated';
+      durationSeconds?: number;
+    };
 
 function parseCookie(header: string | undefined, name: string): string | undefined {
   if (!header) return undefined;
@@ -309,6 +315,7 @@ export class PlayerHub {
           bannerText: null,
           sound: 'none',
           pauseAds: false,
+          viewMode: cmd.viewMode ?? 'live',
         });
         const rt = this.runtime.get(screenId) ?? { online: false };
         rt.showing = { cameraIds: [cmd.cameraId], ruleId: null };

@@ -9,7 +9,9 @@ import path from 'node:path';
 import type { AppContext } from './context.js';
 import { SESSION_COOKIE } from './auth/sessions.js';
 import { HttpError } from './lib/errors.js';
-import { registerLiveProxy } from './live/proxy.js';
+import { registerAnnotatedProxy } from './live/annotated.js';
+import { canViewCamera, registerLiveProxy } from './live/proxy.js';
+import { cameraKey } from './frigate/generator.js';
 import { authRoutes } from './routes/auth.js';
 import { cameraRoutes } from './routes/cameras.js';
 import { mediaRoutes } from './routes/media.js';
@@ -92,6 +94,20 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
 
   app.get('/ws/player', { websocket: true }, (socket, req) => ctx.players.handle(socket, req));
   registerLiveProxy(app, ctx);
+  registerAnnotatedProxy(app, {
+    frigateUrl: ctx.env.FRIGATE_URL,
+    maxPerCamera: ctx.env.ANNOTATED_MAX_PER_CAMERA,
+    authorize: (req, cameraId) => canViewCamera(ctx, req, cameraId),
+    resolveCamera: (cameraId) => {
+      const cam = ctx.cameras.list().find((c) => c.id === cameraId);
+      if (!cam || !cam.enabled) return null;
+      return {
+        key: cameraKey(cam.id),
+        fps: cam.annotatedFps,
+        height: Math.min(cam.detectHeight ?? 480, 720),
+      };
+    },
+  });
 
   // ------------------------------------------------------------------ static files
   const brandingDir = path.join(ctx.env.dataDir, 'branding');

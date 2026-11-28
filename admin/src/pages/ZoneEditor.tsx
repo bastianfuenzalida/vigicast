@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, type Camera, type Mask, type Point, type Zone } from '../api';
 import { useI18n } from '../i18n';
+import { TRACKABLE } from './Cameras';
 import {
   Badge,
   Button,
@@ -14,7 +15,7 @@ import {
   useFeedback,
 } from '../ui';
 
-const LABELS = ['person', 'dog', 'cat', 'car', 'bicycle', 'motorcycle'];
+const LABELS = TRACKABLE;
 const COLORS = ['#22c55e', '#3b82f6', '#f59e0b', '#ef4444', '#a855f7', '#14b8a6'];
 const MASK_COLOR = '#64748b';
 const HIT = 9;

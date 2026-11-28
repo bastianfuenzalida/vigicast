@@ -25,6 +25,31 @@ export interface FrigateCameraInput {
   detect: { width?: number | null; height?: number | null; fps: number };
   zones: FrigateZoneInput[];
   masks: { points: Point[] }[];
+  /** Labels detected and drawn (annotated view). Zone objects are added on top. */
+  trackObjects?: string[];
+  /** FPS requested for the annotated MJPEG view. */
+  annotatedFps?: number;
+}
+
+export const MAX_DETECT_FPS = 10;
+
+/**
+ * Detection FPS actually written: the debug MJPEG cannot show more frames than Frigate
+ * detects, so annotatedFps raises detect.fps (capped at MAX_DETECT_FPS, more CPU).
+ */
+export function effectiveDetectFps(cam: Pick<FrigateCameraInput, 'detect' | 'annotatedFps'>) {
+  const wanted = Math.min(MAX_DETECT_FPS, cam.annotatedFps ?? 0);
+  return Math.max(cam.detect.fps, wanted);
+}
+
+/** objects.track = trackObjects ∪ objects of the active zones (falls back to person). */
+export function trackedLabels(
+  cam: Pick<FrigateCameraInput, 'trackObjects'>,
+  activeZones: Pick<FrigateZoneInput, 'objects'>[],
+): string[] {
+  const set = new Set([...(cam.trackObjects ?? []), ...activeZones.flatMap((z) => z.objects)]);
+  if (set.size === 0) set.add('person');
+  return [...set].sort();
 }
 
 export interface FrigateGenInput {
@@ -111,7 +136,7 @@ export function generateFrigateConfig(input: FrigateGenInput): string {
     const activeZones = cam.zones
       .filter((z) => z.enabled && z.points.length >= 3)
       .sort((a, b) => a.id - b.id);
-    const labels = [...new Set(['person', ...activeZones.flatMap((z) => z.objects)])].sort();
+    const labels = trackedLabels(cam, activeZones);
     const minScore = activeZones.length ? Math.min(...activeZones.map((z) => z.minScore)) : 0.6;
 
     const zonesOut: Record<string, unknown> = {};
@@ -141,7 +166,7 @@ export function generateFrigateConfig(input: FrigateGenInput): string {
         enabled: true,
         width: cam.detect.width,
         height: cam.detect.height,
-        fps: cam.detect.fps,
+        fps: effectiveDetectFps(cam),
       },
       objects: {
         track: labels,

@@ -10,6 +10,7 @@ import { maskUrl } from '../lib/crypto.js';
 import type { SettingsService } from '../settings/service.js';
 import {
   FrigateConfigError,
+  effectiveDetectFps,
   generateFrigateConfig,
   missingDetectSize,
   type FrigateCameraInput,
@@ -35,6 +36,8 @@ export interface GeneratedConfig {
   warnings: { cameraId: number; error: string }[];
   /** Blocking problems: the config cannot be applied until fixed. */
   errors: { cameraId: number; error: string }[];
+  /** Non-blocking adjustments (e.g. detect.fps raised for the annotated view → more CPU). */
+  notices: { cameraId: number; notice: string; from?: number; to?: number }[];
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -88,6 +91,8 @@ export class FrigateManager {
         detect: { width: cam.detectWidth, height: cam.detectHeight, fps: cam.detectFps },
         zones: allZones.filter((z) => z.cameraId === cam.id),
         masks: allMasks.filter((mk) => mk.cameraId === cam.id),
+        trackObjects: cam.trackObjects,
+        annotatedFps: cam.annotatedFps,
       });
     }
     const mq = new URL(this.opts.mqttUrl);
@@ -110,18 +115,27 @@ export class FrigateManager {
 
   generate(masked = false): GeneratedConfig {
     const { input, warnings } = this.buildInput(masked);
+    const notices: GeneratedConfig['notices'] = input.cameras
+      .filter((c) => effectiveDetectFps(c) > c.detect.fps)
+      .map((c) => ({
+        cameraId: c.id,
+        notice: 'detect_fps_raised',
+        from: c.detect.fps,
+        to: effectiveDetectFps(c),
+      }));
     const errors = missingDetectSize(input.cameras).map((c) => ({
       cameraId: c.id,
       error: 'detect_size_missing',
     }));
-    if (errors.length) return { yaml: null, warnings, errors };
+    if (errors.length) return { yaml: null, warnings, errors, notices };
     try {
-      return { yaml: generateFrigateConfig(input), warnings, errors };
+      return { yaml: generateFrigateConfig(input), warnings, errors, notices };
     } catch (e) {
       if (e instanceof FrigateConfigError) {
         return {
           yaml: null,
           warnings,
+          notices,
           errors: e.cameras.map((c) => ({ cameraId: c.id, error: e.code })),
         };
       }

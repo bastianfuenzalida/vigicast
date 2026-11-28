@@ -138,7 +138,14 @@ export function buildShowCommand(db: DB, settings: AppSettings, display: ScreenD
     ruleId: display.ruleId,
     mode: display.mode,
     pip: { position: display.pipPosition, size: display.pipSize },
-    cameras: ordered.map((c) => ({ id: c.id, name: c.name, liveUrl: `/live/${c.id}` })),
+    // viewMode per camera: 'annotated' → the player shows the boxed MJPEG instead of MSE.
+    cameras: ordered.map((c) => ({
+      id: c.id,
+      name: c.name,
+      viewMode: display.viewMode,
+      liveUrl: `/live/${c.id}`,
+      annotatedUrl: `/live-annotated/${c.id}`,
+    })),
     banner: renderBanner(
       display.bannerText,
       ordered.map((c) => c.name),

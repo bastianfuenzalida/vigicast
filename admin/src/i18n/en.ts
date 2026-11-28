@@ -201,6 +201,15 @@ const en: Dict = {
     detectSizeHint:
       'Required by Frigate 0.17. Filled automatically by “Probe stream” on the detection stream.',
     detectSizeMissing: 'Missing resolution',
+    trackObjects: 'Objects to detect and mark',
+    trackObjectsHint:
+      'What Frigate detects and what is boxed in the “With detection” view. What TRIGGERS rules is still defined by each zone’s objects.',
+    annotatedFps: 'Detection view FPS',
+    annotatedFpsHint: 'Between 2 and 10. More FPS = smoother, more CPU.',
+    annotatedCpuWarning:
+      'Higher than the detection FPS ({det}): detection will be raised to {fps} FPS when applied to Frigate (more CPU).',
+    annotated: 'With detection',
+    annotatedHint: 'Frigate debug view with boxes. Requires the changes to be applied to Frigate.',
     detectSizeSaved: 'Detection resolution saved: {w}×{h}',
     detectFps: 'Detection FPS',
     zones: 'Zones',
@@ -246,6 +255,9 @@ const en: Dict = {
       car: 'Car',
       bicycle: 'Bicycle',
       motorcycle: 'Motorcycle',
+      truck: 'Truck',
+      bus: 'Bus',
+      bird: 'Bird',
     },
   },
   screens: {
@@ -332,6 +344,10 @@ const en: Dict = {
     prewarm: 'Pre-load stream (instant appearance)',
     prewarmHint: 'Keeps the video connection open on the screen. Disable on slow devices.',
     summary: '{cams} → {screens}',
+    viewMode: 'View on the TV',
+    viewModes: { live: 'Live (smooth)', annotated: 'With detection (boxes)' },
+    viewModeHint:
+      '“With detection” draws boxes over detected objects; it is less smooth and uses Frigate CPU. If it fails, the TV falls back to “Live”.',
     maxShow: 'Maximum time (s)',
     maxShowHint:
       'Cuts the camera even if detection continues (protects against a lost exit message). 0 = no limit.',
@@ -391,6 +407,8 @@ const en: Dict = {
     dirty: 'Pending changes',
     upToDate: 'Up to date',
     blocking: 'The configuration cannot be applied:',
+    notices: 'Automatic adjustments',
+    detect_fps_raised: 'detection raised from {from} to {to} FPS for the detection view (more CPU)',
     probeMissing: 'Detect resolution of the missing cameras',
     configModified: 'Frigate modified the config: check FRIGATE_CONFIG_VERSION',
     configModifiedHint:

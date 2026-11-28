@@ -109,6 +109,7 @@ export function screenRoutes(app: FastifyInstance, ctx: AppContext) {
           type: z.literal('show_camera'),
           cameraId: z.number().int(),
           mode: z.enum(['full', 'pip']).default('full'),
+          viewMode: z.enum(['live', 'annotated']).default('live'),
           durationSeconds: z.number().int().min(1).max(3600).default(20),
         }),
       ]),

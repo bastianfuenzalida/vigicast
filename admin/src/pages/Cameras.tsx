@@ -32,6 +32,8 @@ type Form = {
   detectWidth: number | null;
   detectHeight: number | null;
   detectFps: number;
+  trackObjects: string[];
+  annotatedFps: number;
   enabled: boolean;
 };
 
@@ -49,8 +51,23 @@ const fromCamera = (c: Camera): Form => ({
   detectWidth: c.detectWidth,
   detectHeight: c.detectHeight,
   detectFps: c.detectFps,
+  trackObjects: c.trackObjects?.length ? c.trackObjects : ['person'],
+  annotatedFps: c.annotatedFps ?? 5,
   enabled: c.enabled,
 });
+
+/** COCO labels offered in the panel (labels shown in the UI language). */
+export const TRACKABLE = [
+  'person',
+  'car',
+  'motorcycle',
+  'bicycle',
+  'truck',
+  'bus',
+  'dog',
+  'cat',
+  'bird',
+];
 
 export function CamerasPage() {
   const { t } = useI18n();
@@ -75,6 +92,8 @@ export function CamerasPage() {
     detectWidth: null,
     detectHeight: null,
     detectFps: 5,
+    trackObjects: ['person'],
+    annotatedFps: 5,
     enabled: true,
   });
 
@@ -355,6 +374,50 @@ function CameraForm({
             onChange={(e) => set('detectFps', Number(e.target.value))}
           />
         </Field>
+        <Field
+          label={t('cameras.trackObjects')}
+          hint={t('cameras.trackObjectsHint')}
+          className="sm:col-span-2"
+        >
+          <div className="flex flex-wrap gap-x-4 gap-y-2">
+            {TRACKABLE.map((l) => (
+              <label key={l} className="flex items-center gap-1.5 text-sm">
+                <input
+                  type="checkbox"
+                  checked={f.trackObjects.includes(l)}
+                  onChange={(e) => {
+                    const next = e.target.checked
+                      ? [...f.trackObjects, l]
+                      : f.trackObjects.filter((x) => x !== l);
+                    if (next.length) set('trackObjects', next);
+                  }}
+                />
+                {t(`zones.labels.${l}`)}
+              </label>
+            ))}
+          </div>
+        </Field>
+        <Field label={t('cameras.annotatedFps')} hint={t('cameras.annotatedFpsHint')}>
+          <input
+            type="number"
+            min={2}
+            max={10}
+            className="input"
+            value={f.annotatedFps}
+            onChange={(e) =>
+              set('annotatedFps', Math.min(10, Math.max(2, Number(e.target.value) || 5)))
+            }
+          />
+        </Field>
+        {f.annotatedFps > f.detectFps && (
+          <div className="self-end rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            ⚠{' '}
+            {t('cameras.annotatedCpuWarning', {
+              det: f.detectFps,
+              fps: Math.min(10, f.annotatedFps),
+            })}
+          </div>
+        )}
         <div className="sm:col-span-2">
           <Toggle
             checked={f.enabled}
@@ -387,7 +450,7 @@ function PreviewModal({
   const { t } = useI18n();
   const { toast } = useFeedback();
   const { busy, run } = useAction();
-  const [tab, setTab] = useState<'snapshot' | 'live'>('snapshot');
+  const [tab, setTab] = useState<'snapshot' | 'live' | 'annotated'>('snapshot');
   const [nonce, setNonce] = useState(Date.now());
   const [imgError, setImgError] = useState(false);
   const [probe, setProbe] = useState<ProbeResult | null>(null);
@@ -434,6 +497,7 @@ function PreviewModal({
         tabs={[
           { id: 'snapshot', label: t('cameras.snapshot') },
           { id: 'live', label: t('cameras.live') },
+          { id: 'annotated', label: t('cameras.annotated') },
         ]}
         value={tab}
         onChange={setTab}
@@ -453,10 +517,22 @@ function PreviewModal({
             </div>
           )}
         </div>
-      ) : (
+      ) : tab === 'live' ? (
         <>
           <LivePreview cameraId={camera.id} name={camera.name} />
           <p className="mt-2 text-xs text-slate-500">{t('cameras.liveHint')}</p>
+        </>
+      ) : (
+        <>
+          {/* native MJPEG: the browser keeps one connection open while this tab is shown */}
+          <div className="relative aspect-video overflow-hidden rounded-lg bg-black">
+            <img
+              src={`/live-annotated/${camera.id}?t=${nonce}`}
+              alt=""
+              className="h-full w-full object-contain"
+            />
+          </div>
+          <p className="mt-2 text-xs text-slate-500">{t('cameras.annotatedHint')}</p>
         </>
       )}
       <div className="mt-4 flex flex-wrap gap-2">

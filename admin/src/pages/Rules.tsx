@@ -45,6 +45,7 @@ export function RulesPage() {
     pauseAds: false,
     prewarm: true,
     maxShowSeconds: 300,
+    viewMode: 'live',
     sources: cameras.data?.[0] ? [{ cameraId: cameras.data[0].id, zoneId: null }] : [],
     screenIds: screens.data?.map((s) => s.id) ?? [],
   });
@@ -110,6 +111,9 @@ export function RulesPage() {
                 </div>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   <Badge color="blue">{t(`rules.modes.${r.mode}`)}</Badge>
+                  {r.viewMode === 'annotated' && (
+                    <Badge color="amber">▣ {t('rules.viewModes.annotated')}</Badge>
+                  )}
                   <Badge>⏱ {r.dwellSeconds}s</Badge>
                   {r.cooldownSeconds > 0 && <Badge>❄ {r.cooldownSeconds}s</Badge>}
                   {r.priority !== 0 && <Badge color="amber">↑ {r.priority}</Badge>}
@@ -348,6 +352,20 @@ function RuleForm({
             </>
           )}
         </div>
+
+        <Field label={t('rules.viewMode')} hint={t('rules.viewModeHint')}>
+          <select
+            className="input"
+            value={f.viewMode}
+            onChange={(e) => set('viewMode', e.target.value as Form['viewMode'])}
+          >
+            {(['live', 'annotated'] as const).map((m) => (
+              <option key={m} value={m}>
+                {t(`rules.viewModes.${m}`)}
+              </option>
+            ))}
+          </select>
+        </Field>
 
         {f.mode === 'pip' && <PipPreview position={f.pipPosition} size={f.pipSize} />}
 

@@ -127,6 +127,7 @@ function FrigateTab() {
     yaml: string | null;
     warnings: { cameraId: number; error: string }[];
     errors: { cameraId: number; error: string }[];
+    notices: { cameraId: number; notice: string; from?: number; to?: number }[];
     dirty: boolean;
     drift: { modified: boolean };
     configVersion: string;
@@ -221,6 +222,19 @@ function FrigateTab() {
               <li key={w.cameraId}>
                 {cameras.data?.find((c) => c.id === w.cameraId)?.name ?? `#${w.cameraId}`}:{' '}
                 {t(`errors.${w.error}`)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {cfg.data.notices.length > 0 && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          <div className="font-semibold">{t('system.notices')}</div>
+          <ul className="mt-1 list-disc pl-5">
+            {cfg.data.notices.map((n) => (
+              <li key={`${n.cameraId}-${n.notice}`}>
+                {camName(n.cameraId)}:{' '}
+                {t(`system.${n.notice}`, { from: n.from ?? '', to: n.to ?? '' })}
               </li>
             ))}
           </ul>

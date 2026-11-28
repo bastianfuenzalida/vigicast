@@ -274,5 +274,196 @@
     }
   };
 
-  window.VigiLive = { LiveStream: LiveStream, supportedCodecs: supportedCodecs };
+  // ------------------------------------------------------------------ annotated (MJPEG) view
+
+  var STALL_MS = 10000;
+  var MAX_FAILURES = 3;
+  var MAX_BUFFER = 8 * 1024 * 1024;
+
+  function indexOfMarker(buf, a, b, from) {
+    for (var i = from || 0; i < buf.length - 1; i++) if (buf[i] === a && buf[i + 1] === b) return i;
+    return -1;
+  }
+
+  /**
+   * Frigate debug MJPEG (bounding boxes) proxied by core at /live-annotated/{id}.
+   * Read with fetch() and split into JPEG frames (SOI FFD8 … EOI FFD9) so that every frame is
+   * observable: if none arrives in 10 s the stream is reopened; after 3 failures onFallback()
+   * lets the player switch to the MSE "live" view. Never pre-warmed (costs Frigate CPU).
+   * @param {object} opts { cameraId, name, url, token, onState(state), onFallback(reason) }
+   */
+  function AnnotatedStream(opts) {
+    this.opts = opts;
+    this.state = 'idle';
+    this.wanted = false;
+    this.failures = 0;
+    this.lastFrameAt = 0;
+    this.frames = 0;
+    this.ctrl = null;
+    this.retryTimer = null;
+    this.objectUrl = null;
+
+    var tile = document.createElement('div');
+    tile.className = 'tile annotated';
+    tile.dataset.camera = String(opts.cameraId);
+    var img = document.createElement('img');
+    img.alt = '';
+    img.decoding = 'async';
+    var label = document.createElement('div');
+    label.className = 'label';
+    label.textContent = opts.name || '';
+    var st = document.createElement('div');
+    st.className = 'live-state';
+    tile.appendChild(img);
+    tile.appendChild(label);
+    tile.appendChild(st);
+    this.tile = tile;
+    this.img = img;
+    this.stateEl = st;
+
+    var self = this;
+    this.watchdog = setInterval(function () {
+      if (self.wanted && self.ctrl && Date.now() - self.lastFrameAt > STALL_MS) self.fail('stall');
+    }, 2000);
+  }
+
+  AnnotatedStream.prototype.setState = function (s, text) {
+    this.state = s;
+    this.tile.classList.toggle('playing', s === 'playing');
+    this.stateEl.textContent = text || (s === 'connecting' ? '…' : s === 'error' ? '⚠' : '');
+    if (this.opts.onState) this.opts.onState(s);
+  };
+
+  AnnotatedStream.prototype.setName = function (name) {
+    this.opts.name = name;
+    this.tile.querySelector('.label').textContent = name || '';
+  };
+
+  AnnotatedStream.prototype.start = function () {
+    this.wanted = true;
+    if (!this.ctrl && !this.retryTimer) this.connect();
+  };
+
+  AnnotatedStream.prototype.abort = function () {
+    if (this.ctrl) {
+      var c = this.ctrl;
+      this.ctrl = null;
+      try {
+        c.abort();
+      } catch (e) {
+        /* ignore */
+      }
+    }
+  };
+
+  AnnotatedStream.prototype.stop = function () {
+    this.wanted = false;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    this.abort();
+    this.img.removeAttribute('src');
+    if (this.objectUrl) URL.revokeObjectURL(this.objectUrl);
+    this.objectUrl = null;
+    this.setState('idle');
+  };
+
+  AnnotatedStream.prototype.destroy = function () {
+    this.stop();
+    clearInterval(this.watchdog);
+    if (this.tile.parentNode) this.tile.parentNode.removeChild(this.tile);
+  };
+
+  AnnotatedStream.prototype.fail = function (reason) {
+    this.abort();
+    if (!this.wanted) return;
+    this.failures++;
+    this.lastError = reason;
+    if (this.failures >= MAX_FAILURES) {
+      this.stop();
+      this.setState('error', reason);
+      if (this.opts.onFallback) this.opts.onFallback(reason);
+      return;
+    }
+    this.setState('error');
+    var self = this;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = setTimeout(function () {
+      self.retryTimer = null;
+      if (self.wanted) self.connect();
+    }, 1000);
+  };
+
+  AnnotatedStream.prototype.showFrame = function (bytes) {
+    var url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+    var prev = this.objectUrl;
+    this.objectUrl = url;
+    this.img.onload = function () {
+      if (prev) URL.revokeObjectURL(prev);
+    };
+    this.img.src = url;
+    this.lastFrameAt = Date.now();
+    this.frames++;
+    if (this.state !== 'playing') {
+      this.failures = 0;
+      this.setState('playing');
+    }
+  };
+
+  AnnotatedStream.prototype.connect = function () {
+    var self = this;
+    this.abort();
+    if (!window.fetch || !window.ReadableStream) {
+      this.failures = MAX_FAILURES - 1;
+      this.fail('unsupported');
+      return;
+    }
+    var ctrl = new AbortController();
+    this.ctrl = ctrl;
+    this.lastFrameAt = Date.now();
+    this.setState('connecting');
+    var q = this.opts.token ? '?token=' + encodeURIComponent(this.opts.token) : '';
+    fetch(this.opts.url + q, { signal: ctrl.signal, credentials: 'same-origin', cache: 'no-store' })
+      .then(function (res) {
+        if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
+        var reader = res.body.getReader();
+        var buf = new Uint8Array(0);
+        function pump() {
+          return reader.read().then(function (r) {
+            if (self.ctrl !== ctrl) return reader.cancel();
+            if (r.done) throw new Error('ended');
+            var next = new Uint8Array(buf.length + r.value.length);
+            next.set(buf, 0);
+            next.set(r.value, buf.length);
+            buf = next;
+            for (;;) {
+              var s = indexOfMarker(buf, 0xff, 0xd8, 0);
+              if (s < 0) {
+                buf = new Uint8Array(0);
+                break;
+              }
+              var e = indexOfMarker(buf, 0xff, 0xd9, s + 2);
+              if (e < 0) {
+                if (s > 0) buf = buf.slice(s);
+                break;
+              }
+              self.showFrame(buf.slice(s, e + 2));
+              buf = buf.slice(e + 2);
+            }
+            if (buf.length > MAX_BUFFER) buf = new Uint8Array(0);
+            return pump();
+          });
+        }
+        return pump();
+      })
+      .catch(function (err) {
+        if (self.ctrl !== ctrl) return; // aborted on purpose
+        self.fail(String((err && err.message) || err).slice(0, 60));
+      });
+  };
+
+  window.VigiLive = {
+    LiveStream: LiveStream,
+    AnnotatedStream: AnnotatedStream,
+    supportedCodecs: supportedCodecs,
+  };
 })();

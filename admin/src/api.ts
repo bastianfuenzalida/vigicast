@@ -127,6 +127,8 @@ export interface Camera {
   detectWidth: number | null;
   detectHeight: number | null;
   detectFps: number;
+  trackObjects: string[];
+  annotatedFps: number;
   enabled: boolean;
   sortOrder: number;
   urls: { main?: string; sub?: string; detect?: string; view?: string };
@@ -222,6 +224,7 @@ export interface Rule {
   prewarm: boolean;
   /** 0 = no limit. */
   maxShowSeconds: number;
+  viewMode: 'live' | 'annotated';
   sources: { cameraId: number; zoneId: number | null }[];
   screenIds: number[];
 }

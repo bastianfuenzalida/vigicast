@@ -76,16 +76,16 @@ Player → core
 
 core → player
 
-| type          | campos                                                                          |
-| ------------- | ------------------------------------------------------------------------------- |
-| `pairing`     | `code` (6 dígitos), `branding`                                                  |
-| `paired`      | `token`, `screenId` (el player lo guarda en localStorage + cookie)              |
-| `unpaired`    | el player borra su token y vuelve a emparejar                                   |
-| `config`      | `screen`, `branding`, `playlist{items[]}`, `cameras[{id,name,prewarm,liveUrl}]` |
-| `show_camera` | `mode`, `pip{position,size}`, `cameras[]`, `banner`, `sound`, `pauseAds`        |
-| `hide_camera` |                                                                                 |
-| `reload`      |                                                                                 |
-| `identify`    | `name`, `durationMs`                                                            |
+| type          | campos                                                                                                          |
+| ------------- | --------------------------------------------------------------------------------------------------------------- |
+| `pairing`     | `code` (6 dígitos), `branding`                                                                                  |
+| `paired`      | `token`, `screenId` (el player lo guarda en localStorage + cookie)                                              |
+| `unpaired`    | el player borra su token y vuelve a emparejar                                                                   |
+| `config`      | `screen`, `branding`, `playlist{items[]}`, `cameras[{id,name,prewarm,liveUrl}]`                                 |
+| `show_camera` | `mode`, `pip{position,size}`, `cameras[{id,name,viewMode,liveUrl,annotatedUrl}]`, `banner`, `sound`, `pauseAds` |
+| `hide_camera` |                                                                                                                 |
+| `reload`      |                                                                                                                 |
+| `identify`    | `name`, `durationMs`                                                                                            |
 
 Video en vivo: `ws(s)://host/live/{cameraId}?token=…` (o cookie `vc_player`) — protocolo MSE de
 go2rtc (`{"type":"mse","value":"<codecs>"}` → `{"type":"mse","value":"<mime>"}` + segmentos fMP4).
@@ -98,3 +98,29 @@ go2rtc (`{"type":"mse","value":"<codecs>"}` → `{"type":"mse","value":"<mime>"}
 - Watchdogs: recarga si el video no avanza en 20 s; reconexión WS con backoff exponencial y
   jitter; reconexión de streams sin datos por 10 s; si se pierde el WS mostrando cámara, se oculta
   a los 15 s.
+
+## Vista con detección (recuadros)
+
+Regla con `viewMode = "annotated"` → el player muestra la vista de depuración MJPEG de Frigate
+(recuadros con etiqueta y confianza) en lugar del video MSE, con el mismo layout, banner y fades.
+
+```
+player ──fetch──► core GET /live-annotated/{id} ──► frigate:5000/api/cam{id}?fps=&height=&bbox=1
+                  (token del player o sesión,        &timestamp=0&zones=0&mask=0&motion=0&regions=0
+                   cámaras de sus reglas; máx.
+                   ANNOTATED_MAX_PER_CAMERA por cámara)
+```
+
+- Parámetros verificados en el código de Frigate v0.17.2 (`MediaMjpegFeedQueryParams`): la altura
+  es `height` (no `h`). Frigate no acota `fps`/`height` (fps=0 divide por cero): core los limita
+  a 1–10 fps y 120–1080 px. El MJPEG sale de los cuadros de detección, así que la resolución real es
+  la de detección.
+- El upstream se aborta cuando el cliente se desconecta (`close` del ServerResponse).
+- El player lee el stream con `fetch()` y separa los JPEG (FFD8…FFD9) para vigilar cada cuadro: sin
+  cuadros en 10 s reabre; tras 3 fallos seguidos cae a la vista MSE para esa cámara (10 min) y lo
+  informa en el heartbeat (`annotatedFallback`). No se pre-calienta: se abre al mostrar y se cierra
+  al ocultar.
+- `cameras.track_objects` define qué detecta y dibuja Frigate (`objects.track` = track_objects ∪
+  objetos de las zonas); los objetos de cada zona siguen definiendo qué dispara. Si
+  `annotated_fps` > `detect_fps`, el generador sube `detect.fps` (máx. 10) y Sistema → Frigate lo
+  avisa como ajuste automático (más CPU).

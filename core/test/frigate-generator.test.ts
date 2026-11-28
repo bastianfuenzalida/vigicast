@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import {
   FrigateConfigError,
+  effectiveDetectFps,
+  trackedLabels,
   generateFrigateConfig,
   type FrigateGenInput,
 } from '../src/frigate/generator.js';
@@ -139,5 +141,40 @@ describe('generateFrigateConfig — validation', () => {
       expect((e as FrigateConfigError).cameras).toEqual([{ id: 2, name: 'Caja' }]);
       expect((e as Error).message).toContain('Caja (cam2)');
     }
+  });
+});
+
+describe('generateFrigateConfig — vista con detección', () => {
+  it('objects.track = trackObjects ∪ objetos de las zonas (zonas siguen definiendo el disparo)', () => {
+    const input = base();
+    input.cameras[0].trackObjects = ['car', 'person', 'bird']; // cam2, no zones
+    input.cameras[1].trackObjects = ['truck']; // cam1, zone7 = person+dog
+    const cfg = parse(generateFrigateConfig(input));
+    expect(cfg.cameras.cam2.objects.track).toEqual(['bird', 'car', 'person']);
+    expect(cfg.cameras.cam1.objects.track).toEqual(['dog', 'person', 'truck']);
+    // zone objects (what triggers) are untouched by trackObjects
+    expect(cfg.cameras.cam1.zones.zone7.objects).toEqual(['dog', 'person']);
+    expect(Object.keys(cfg.cameras.cam1.objects.filters)).toEqual(['dog', 'person', 'truck']);
+  });
+
+  it('sin trackObjects ni zonas, detecta persona', () => {
+    expect(trackedLabels({ trackObjects: [] }, [])).toEqual(['person']);
+  });
+
+  it('annotatedFps > detect.fps sube detect.fps (máx. 10)', () => {
+    const input = base();
+    input.cameras[0].annotatedFps = 8; // detect 5 → 8
+    input.cameras[1].annotatedFps = 15; // detect 5 → capped 10
+    const cfg = parse(generateFrigateConfig(input));
+    expect(cfg.cameras.cam2.detect.fps).toBe(8);
+    expect(cfg.cameras.cam1.detect.fps).toBe(10);
+    expect(effectiveDetectFps({ detect: { fps: 7 }, annotatedFps: 3 })).toBe(7); // never lowers
+  });
+
+  it('matches snapshot with trackObjects and annotated fps', () => {
+    const input = base();
+    input.cameras[0].trackObjects = ['person', 'car'];
+    input.cameras[0].annotatedFps = 8;
+    expect(generateFrigateConfig(input)).toMatchSnapshot();
   });
 });

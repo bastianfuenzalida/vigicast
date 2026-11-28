@@ -200,6 +200,16 @@ const es = {
     detectSizeHint:
       'Obligatoria en Frigate 0.17. Se completa sola con «Probar stream» del stream de detección.',
     detectSizeMissing: 'Falta resolución',
+    trackObjects: 'Objetos a detectar y marcar',
+    trackObjectsHint:
+      'Qué detecta Frigate y qué se dibuja en la vista «Con detección». Lo que DISPARA las reglas sigue definido por los objetos de cada zona.',
+    annotatedFps: 'FPS de la vista con detección',
+    annotatedFpsHint: 'Entre 2 y 10. Más FPS = más fluido, más CPU.',
+    annotatedCpuWarning:
+      'Es mayor que los FPS de detección ({det}): se subirá la detección a {fps} FPS al aplicar a Frigate (mayor uso de CPU).',
+    annotated: 'Con detección',
+    annotatedHint:
+      'Vista de depuración de Frigate con recuadros. Requiere haber aplicado los cambios a Frigate.',
     detectSizeSaved: 'Resolución de detección guardada: {w}×{h}',
     detectFps: 'FPS de detección',
     zones: 'Zonas',
@@ -245,6 +255,9 @@ const es = {
       car: 'Auto',
       bicycle: 'Bicicleta',
       motorcycle: 'Moto',
+      truck: 'Camión',
+      bus: 'Bus',
+      bird: 'Pájaro',
     },
   },
   screens: {
@@ -332,6 +345,10 @@ const es = {
     prewarmHint:
       'Mantiene la conexión de video abierta en la pantalla. Desactívalo si el equipo es lento.',
     summary: '{cams} → {screens}',
+    viewMode: 'Vista en la TV',
+    viewModes: { live: 'En vivo (fluido)', annotated: 'Con detección (recuadros)' },
+    viewModeHint:
+      '«Con detección» muestra recuadros sobre los objetos detectados; es menos fluido y usa CPU de Frigate. Si falla, la TV vuelve sola a «En vivo».',
     maxShow: 'Tiempo máximo (s)',
     maxShowHint:
       'Corta la cámara aunque siga la detección (protege si se pierde el mensaje de salida). 0 = sin límite.',
@@ -391,6 +408,9 @@ const es = {
     dirty: 'Cambios pendientes',
     upToDate: 'Al día',
     blocking: 'No se puede aplicar la configuración:',
+    notices: 'Ajustes automáticos',
+    detect_fps_raised:
+      'detección subida de {from} a {to} FPS por la vista con detección (mayor uso de CPU)',
     probeMissing: 'Detectar resolución de las cámaras que faltan',
     configModified: 'Frigate modificó el config: revisar FRIGATE_CONFIG_VERSION',
     configModifiedHint:

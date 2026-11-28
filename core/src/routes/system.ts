@@ -164,6 +164,7 @@ export function systemRoutes(app: FastifyInstance, ctx: AppContext) {
       yaml: g.yaml,
       warnings: g.warnings,
       errors: g.errors,
+      notices: g.notices,
       dirty: ctx.frigate.isDirty(),
       drift: ctx.frigate.configDrift(),
       configVersion: ctx.env.FRIGATE_CONFIG_VERSION,
