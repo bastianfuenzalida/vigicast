@@ -1,0 +1,62 @@
+import { z } from 'zod';
+import path from 'node:path';
+
+const emptyToUndef = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefined : v);
+function str(): z.ZodType<string | undefined, z.ZodTypeDef, unknown>;
+function str(def: string): z.ZodType<string, z.ZodTypeDef, unknown>;
+function str(def?: string): z.ZodType<string | undefined, z.ZodTypeDef, unknown> {
+  return def === undefined
+    ? z.preprocess(emptyToUndef, z.string().optional())
+    : z.preprocess(emptyToUndef, z.string().default(def));
+}
+
+const schema = z.object({
+  NODE_ENV: str('production'),
+  HOST: str('0.0.0.0'),
+  PORT: z.preprocess(emptyToUndef, z.coerce.number().int().default(3000)),
+  LOG_LEVEL: str('info'),
+  DATA_DIR: str('./data'),
+  /** 32 bytes as hex (64 chars) or base64. If absent, read/generate DATA_DIR/secret.key. */
+  MASTER_KEY: str(),
+  FRIGATE_URL: str('http://frigate:5000'),
+  GO2RTC_URL: str('http://frigate:1984'),
+  /** Directory shared with Frigate's /config volume. */
+  FRIGATE_CONFIG_DIR: str('./data/frigate-config'),
+  FRIGATE_CONFIG_VERSION: str('0.16-0'),
+  FRIGATE_APPLY_TIMEOUT_S: z.preprocess(emptyToUndef, z.coerce.number().int().default(60)),
+  MQTT_URL: str('mqtt://mosquitto:1883'),
+  MQTT_USER: str(),
+  MQTT_PASSWORD: str(),
+  MQTT_TOPIC_PREFIX: str('frigate'),
+  ADMIN_DIR: str('../admin/dist'),
+  PLAYER_DIR: str('../player'),
+  COOKIE_SECURE: z.preprocess(emptyToUndef, z.enum(['auto', 'true', 'false']).default('auto')),
+  FFMPEG_PATH: str('ffmpeg'),
+  FFPROBE_PATH: str('ffprobe'),
+  TZ: str('America/Santiago'),
+  LICENSE_PUBLIC_KEY: str(),
+  VIGICAST_VERSION: str(),
+});
+
+export type Env = z.infer<typeof schema> & {
+  dataDir: string;
+  dbFile: string;
+  mediaDir: string;
+  frigateConfigDir: string;
+  adminDir: string;
+  playerDir: string;
+};
+
+export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
+  const parsed = schema.parse(source);
+  const dataDir = path.resolve(parsed.DATA_DIR);
+  return {
+    ...parsed,
+    dataDir,
+    dbFile: path.join(dataDir, 'vigicast.db'),
+    mediaDir: path.join(dataDir, 'media'),
+    frigateConfigDir: path.resolve(parsed.FRIGATE_CONFIG_DIR),
+    adminDir: path.resolve(parsed.ADMIN_DIR),
+    playerDir: path.resolve(parsed.PLAYER_DIR),
+  };
+}

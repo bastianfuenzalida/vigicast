@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/data
+.git
+deploy
+kiosk
+docs
+*.log
+.env
+core/test/__snapshots__

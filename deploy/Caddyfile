@@ -1,0 +1,22 @@
+# SITE_ADDRESS=":80" → plain HTTP on the LAN.
+# SITE_ADDRESS="tienda.example.com" → automatic HTTPS (Let's Encrypt; ports 80/443 reachable).
+{$SITE_ADDRESS::80} {
+	encode gzip zstd
+
+	# Large uploads (videos) and long-lived WebSockets (/ws/player, /live/*) pass through.
+	request_body {
+		max_size 10GB
+	}
+
+	reverse_proxy core:3000 {
+		flush_interval -1
+		transport http {
+			read_timeout 0
+			write_timeout 0
+		}
+	}
+
+	log {
+		output discard
+	}
+}

@@ -1,0 +1,182 @@
+import { stringify } from 'yaml';
+import type { Point } from '../db/schema.js';
+import type { DetectorType } from '../settings/service.js';
+
+export const cameraKey = (id: number) => `cam${id}`;
+export const zoneKey = (id: number) => `zone${id}`;
+export const detStreamKey = (id: number) => `cam${id}_det`;
+export const viewStreamKey = (id: number) => `cam${id}_view`;
+
+export interface FrigateZoneInput {
+  id: number;
+  points: Point[];
+  objects: string[];
+  minScore: number;
+  inertia: number;
+  enabled: boolean;
+}
+
+export interface FrigateCameraInput {
+  id: number;
+  name: string;
+  detectUrl: string;
+  viewUrl: string;
+  viewTranscode: boolean;
+  detect: { width?: number | null; height?: number | null; fps: number };
+  zones: FrigateZoneInput[];
+  masks: { points: Point[] }[];
+}
+
+export interface FrigateGenInput {
+  mqtt: { host: string; port: number; topicPrefix: string; withCredentials: boolean };
+  detector: { type: DetectorType; hwaccel: 'none' | 'vaapi' | 'qsv' | 'rpi'; cpuThreads: number };
+  snapshotsRetainDays: number;
+  /** Frigate config schema version (e.g. '0.16-0'). */
+  configVersion: string;
+  cameras: FrigateCameraInput[];
+}
+
+const round = (n: number) => Number(Math.min(1, Math.max(0, n)).toFixed(3));
+export const coords = (points: Point[]) =>
+  points.map(([x, y]) => `${round(x)},${round(y)}`).join(',');
+
+function detectorsBlock(d: FrigateGenInput['detector']): {
+  detectors: Record<string, unknown>;
+  model?: unknown;
+} {
+  switch (d.type) {
+    case 'openvino_cpu':
+    case 'openvino_gpu':
+      return {
+        detectors: { ov: { type: 'openvino', device: d.type === 'openvino_gpu' ? 'GPU' : 'CPU' } },
+        model: {
+          width: 300,
+          height: 300,
+          input_tensor: 'nhwc',
+          input_pixel_format: 'bgr',
+          path: '/openvino-model/ssdlite_mobilenet_v2.xml',
+          labelmap_path: '/openvino-model/coco_91cl_bkgr.txt',
+        },
+      };
+    case 'coral_usb':
+      return { detectors: { coral: { type: 'edgetpu', device: 'usb' } } };
+    case 'coral_pci':
+      return { detectors: { coral: { type: 'edgetpu', device: 'pci' } } };
+    case 'cpu':
+    default:
+      return { detectors: { cpu1: { type: 'cpu', num_threads: d.cpuThreads } } };
+  }
+}
+
+const HWACCEL: Record<string, string | undefined> = {
+  vaapi: 'preset-vaapi',
+  qsv: 'preset-intel-qsv-h264',
+  rpi: 'preset-rpi-64-h264',
+};
+
+/** Builds a deterministic Frigate config.yml from the VigiCast data model. */
+export function generateFrigateConfig(input: FrigateGenInput): string {
+  const { detectors, model } = detectorsBlock(input.detector);
+  const streams: Record<string, string[]> = {};
+  const cameras: Record<string, unknown> = {};
+
+  const sorted = [...input.cameras].sort((a, b) => a.id - b.id);
+  for (const cam of sorted) {
+    streams[detStreamKey(cam.id)] = [cam.detectUrl];
+    streams[viewStreamKey(cam.id)] = cam.viewTranscode
+      ? [cam.viewUrl, `ffmpeg:${viewStreamKey(cam.id)}#video=h264`]
+      : [cam.viewUrl];
+
+    const activeZones = cam.zones
+      .filter((z) => z.enabled && z.points.length >= 3)
+      .sort((a, b) => a.id - b.id);
+    const labels = [...new Set(['person', ...activeZones.flatMap((z) => z.objects)])].sort();
+    const minScore = activeZones.length ? Math.min(...activeZones.map((z) => z.minScore)) : 0.6;
+
+    const zonesOut: Record<string, unknown> = {};
+    for (const z of activeZones) {
+      const objs = z.objects.length ? [...z.objects].sort() : ['person'];
+      zonesOut[zoneKey(z.id)] = {
+        coordinates: coords(z.points),
+        inertia: z.inertia,
+        objects: objs,
+        filters: Object.fromEntries(objs.map((o) => [o, { threshold: z.minScore }])),
+      };
+    }
+
+    const camera: Record<string, unknown> = {
+      enabled: true,
+      ffmpeg: {
+        inputs: [
+          {
+            path: `rtsp://127.0.0.1:8554/${detStreamKey(cam.id)}`,
+            input_args: 'preset-rtsp-restream',
+            roles: ['detect'],
+          },
+        ],
+      },
+      detect: {
+        enabled: true,
+        fps: cam.detect.fps,
+        ...(cam.detect.width && cam.detect.height
+          ? { width: cam.detect.width, height: cam.detect.height }
+          : {}),
+      },
+      objects: {
+        track: labels,
+        filters: Object.fromEntries(
+          labels.map((l) => [
+            l,
+            { min_score: Math.min(0.5, minScore), threshold: Math.min(0.7, minScore) },
+          ]),
+        ),
+      },
+    };
+    const masks = cam.masks.filter((m) => m.points.length >= 3).map((m) => coords(m.points));
+    if (masks.length) camera.motion = { mask: masks };
+    if (Object.keys(zonesOut).length) camera.zones = zonesOut;
+    cameras[cameraKey(cam.id)] = camera;
+  }
+
+  // Frigate refuses to start without cameras: keep a disabled placeholder.
+  if (sorted.length === 0) {
+    cameras.vigicast_placeholder = {
+      enabled: false,
+      ffmpeg: { inputs: [{ path: 'rtsp://127.0.0.1:8554/placeholder', roles: ['detect'] }] },
+    };
+  }
+
+  const config: Record<string, unknown> = {
+    mqtt: {
+      enabled: true,
+      host: input.mqtt.host,
+      port: input.mqtt.port,
+      topic_prefix: input.mqtt.topicPrefix,
+      client_id: 'frigate',
+      ...(input.mqtt.withCredentials
+        ? { user: '{FRIGATE_MQTT_USER}', password: '{FRIGATE_MQTT_PASSWORD}' }
+        : {}),
+    },
+    detectors,
+    ...(model ? { model } : {}),
+    ...(HWACCEL[input.detector.hwaccel]
+      ? { ffmpeg: { hwaccel_args: HWACCEL[input.detector.hwaccel] } }
+      : {}),
+    record: { enabled: false },
+    snapshots: {
+      enabled: true,
+      bounding_box: true,
+      retain: { default: input.snapshotsRetainDays },
+    },
+    birdseye: { enabled: false },
+    go2rtc: { streams },
+    cameras,
+    // Tells Frigate the config schema is current, so it does not run its in-place migrations.
+    version: input.configVersion,
+  };
+
+  return (
+    '# Generado por VigiCast — NO editar a mano: los cambios se sobrescriben al aplicar.\n' +
+    stringify(config, { lineWidth: 0, sortMapEntries: false })
+  );
+}

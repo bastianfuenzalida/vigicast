@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# VigiCast installer for Ubuntu 24.04 (run from the repo: sudo ./deploy/install.sh)
+set -euo pipefail
+
+DEPLOY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(cd "$DEPLOY_DIR/.." && pwd)"
+ENV_FILE="$DEPLOY_DIR/.env"
+
+c_info() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
+c_warn() { printf '\033[1;33m!!\033[0m %s\n' "$*"; }
+
+if [[ $EUID -ne 0 ]]; then
+  echo "Ejecuta como root: sudo $0" >&2
+  exit 1
+fi
+
+# ------------------------------------------------------------------ Docker
+if ! command -v docker >/dev/null 2>&1; then
+  c_info "Instalando Docker Engine (repositorio oficial)…"
+  apt-get update -y
+  apt-get install -y ca-certificates curl gnupg
+  install -m 0755 -d /etc/apt/keyrings
+  curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  chmod a+r /etc/apt/keyrings/docker.asc
+  . /etc/os-release
+  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${VERSION_CODENAME} stable" \
+    >/etc/apt/sources.list.d/docker.list
+  apt-get update -y
+  apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  systemctl enable --now docker
+  if [[ -n "${SUDO_USER:-}" ]]; then usermod -aG docker "$SUDO_USER" || true; fi
+else
+  c_info "Docker ya está instalado ($(docker --version))"
+fi
+
+# ------------------------------------------------------------------ .env
+ask() { # ask VAR "Pregunta" default
+  local __var=$1 __q=$2 __def=${3:-} __ans
+  read -r -p "$__q [${__def}]: " __ans || true
+  printf -v "$__var" '%s' "${__ans:-$__def}"
+}
+
+if [[ -f "$ENV_FILE" ]]; then
+  c_info "Usando configuración existente en $ENV_FILE"
+else
+  c_info "Configuración inicial"
+  ask HTTP_PORT "Puerto HTTP" "80"
+  ask DOMAIN "Dominio para HTTPS automático (vacío = solo HTTP en la red local)" ""
+  ask TZ_VAL "Zona horaria" "America/Santiago"
+  ask FIXED_KEY "¿Definir MASTER_KEY fija? (s/N; N = se genera en data/secret.key)" "N"
+  MASTER_KEY=""
+  if [[ "$FIXED_KEY" =~ ^[sSyY] ]]; then
+    MASTER_KEY="$(openssl rand -hex 32)"
+    c_warn "MASTER_KEY generada. Guárdala en un lugar seguro: $MASTER_KEY"
+  fi
+  if [[ -n "$DOMAIN" ]]; then SITE_ADDRESS="$DOMAIN"; else SITE_ADDRESS=":80"; fi
+  MQTT_PASSWORD="$(openssl rand -hex 24)"
+  sed \
+    -e "s|^SITE_ADDRESS=.*|SITE_ADDRESS=${SITE_ADDRESS}|" \
+    -e "s|^HTTP_PORT=.*|HTTP_PORT=${HTTP_PORT}|" \
+    -e "s|^TZ=.*|TZ=${TZ_VAL}|" \
+    -e "s|^MASTER_KEY=.*|MASTER_KEY=${MASTER_KEY}|" \
+    -e "s|^MQTT_PASSWORD=.*|MQTT_PASSWORD=${MQTT_PASSWORD}|" \
+    "$REPO_DIR/.env.example" >"$ENV_FILE"
+  chmod 600 "$ENV_FILE"
+  c_info "Escrito $ENV_FILE"
+fi
+
+# ------------------------------------------------------------------ hardware acceleration
+OVERRIDE="$DEPLOY_DIR/docker-compose.override.yml"
+DEVICES=()
+[[ -e /dev/dri/renderD128 ]] && DEVICES+=("/dev/dri/renderD128:/dev/dri/renderD128") && c_info "Detectada GPU (/dev/dri) → OpenVINO GPU / VAAPI disponibles"
+[[ -e /dev/apex_0 ]] && DEVICES+=("/dev/apex_0:/dev/apex_0") && c_info "Detectado Coral PCIe"
+USB_CORAL=0
+if command -v lsusb >/dev/null 2>&1 && lsusb | grep -qiE '1a6e:089a|18d1:9302'; then
+  USB_CORAL=1
+  c_info "Detectado Coral USB"
+fi
+if [[ ${#DEVICES[@]} -gt 0 || $USB_CORAL -eq 1 ]]; then
+  {
+    echo "# Generado por install.sh — dispositivos de aceleración para Frigate"
+    echo "services:"
+    echo "  frigate:"
+    echo "    devices:"
+    for d in "${DEVICES[@]}"; do echo "      - $d"; done
+    [[ $USB_CORAL -eq 1 ]] && echo "      - /dev/bus/usb:/dev/bus/usb"
+  } >"$OVERRIDE"
+  c_info "Escrito $OVERRIDE (elige el detector en Sistema → Frigate)"
+fi
+
+# ------------------------------------------------------------------ start
+mkdir -p "$DEPLOY_DIR"/{data,frigate/config,frigate/media,mosquitto/data,caddy/data,caddy/config}
+cd "$DEPLOY_DIR"
+c_info "Descargando imágenes…"
+if ! docker compose pull --ignore-buildable 2>/dev/null; then docker compose pull caddy frigate mosquitto; fi
+if ! docker compose pull core 2>/dev/null; then
+  c_warn "Imagen de core no disponible en el registro: compilando localmente…"
+  docker compose build core
+fi
+docker compose up -d
+
+IP="$(hostname -I | awk '{print $1}')"
+PORT="$(grep -E '^HTTP_PORT=' "$ENV_FILE" | cut -d= -f2)"
+SITE="$(grep -E '^SITE_ADDRESS=' "$ENV_FILE" | cut -d= -f2)"
+echo
+c_info "VigiCast está levantando."
+if [[ "$SITE" == :* ]]; then
+  URL="http://${IP}$([[ "$PORT" != "80" ]] && echo ":$PORT")"
+else
+  URL="https://${SITE}"
+fi
+echo "   Panel:   ${URL}/admin   (asistente de primer arranque)"
+echo "   Player:  ${URL}/player  (ábrelo en cada TV)"
+echo "   Logs:    cd $DEPLOY_DIR && docker compose logs -f core"

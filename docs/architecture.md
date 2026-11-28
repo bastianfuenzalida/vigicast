@@ -1,0 +1,94 @@
+# Arquitectura
+
+## Servicios (docker compose)
+
+| Servicio    | Rol                                                  | Expuesto |
+| ----------- | ---------------------------------------------------- | -------- |
+| `caddy`     | Reverse proxy, HTTPS automático                      | 80/443   |
+| `core`      | API, panel, player, motor de reglas, proxy de video  | no       |
+| `frigate`   | Detección de objetos (+ go2rtc para restream y MSE)  | no       |
+| `mosquitto` | Bus MQTT Frigate → core (usuario/clave desde `.env`) | no       |
+
+Volúmenes: `deploy/data` (SQLite, contenido, logo, `secret.key`), `deploy/frigate/config`
+(compartido core ↔ Frigate: core escribe `config.yml`), `deploy/frigate/media` (snapshots).
+
+## Core (`core/src`)
+
+```
+index.ts            arranque y cableado de servicios
+app.ts              Fastify: plugins, hooks (sesión, Origin), estáticos, rutas
+db/                 schema Drizzle + migraciones (core/drizzle)
+settings/           ajustes tipados (zod) guardados en la tabla settings
+auth/               bcrypt, sesiones, guards por rol, auditoría
+recorders/          drivers RecorderDriver: dahua (digest + ChannelTitle), hikvision (ISAPI), generic
+cameras/            resolución de URLs RTSP (plantillas por marca), snapshot, ffprobe
+frigate/generator   BD → config.yml determinista (snapshot-tested)
+frigate/manager     aplicar: POST /api/config/save?save_option=restart, espera 60 s, rollback
+triggers/           TriggerSource (adapter): frigate-mqtt, manual  [fase 2: dahua_native, hikvision_isapi, webhook]
+rules/engine        motor puro con reloj inyectado (permanencia, cooldown, prioridad, horario, split)
+rules/runtime       triggers → engine → cambios de pantalla (tick 250 ms)
+players/hub         WS de players: emparejamiento, config, comandos, heartbeat
+live/proxy          WS /live/:id ↔ go2rtc /api/ws (autenticado)
+media/service       subida → cola ffmpeg (H.264/AAC 1080p faststart) + miniatura
+system/license      stub de licencias Ed25519 offline (no bloquea nada)
+```
+
+### Nombres en Frigate
+
+| VigiCast         | Frigate / go2rtc                                                  |
+| ---------------- | ----------------------------------------------------------------- |
+| cámara `id=3`    | cámara `cam3`                                                     |
+| zona `id=12`     | zona `zone12`                                                     |
+| stream detección | `cam3_det` (go2rtc)                                               |
+| stream vista     | `cam3_view` (+ `ffmpeg:cam3_view#video=h264` si se transcodifica) |
+
+MQTT: `frigate/zone12/person = N` → evento `{cameraId: 3, zoneId: 12, active: N>0}`;
+`frigate/cam3/person` → evento de cámara completa (`zoneId: null`). Si Frigate publica
+`frigate/available = offline` o se cae MQTT, todas las zonas pasan a inactivas.
+
+### Motor de reglas
+
+- Una **activación** existe por (regla, cámara). Se crea con un evento activo que coincide con
+  alguna fuente de la regla (zona exacta, o `zoneId = null` = cualquier detección), si la regla
+  está habilitada, en horario y fuera de cooldown.
+- Cuando todas las zonas de la activación quedan inactivas se programa su fin a
+  `ahora + permanencia`; una nueva detección lo cancela.
+- Al terminar comienza el **cooldown** de esa (regla, cámara).
+- Por pantalla gana la activación de **mayor prioridad**; con empate se queda la que ya estaba
+  (sin parpadeo). En modo `split` se muestran todas las cámaras activas (máx. 4).
+- core es la fuente de verdad: el player solo ejecuta `show_camera` / `hide_camera`.
+
+## Protocolo del player (`/ws/player`)
+
+Player → core
+
+| type        | campos                                                                               |
+| ----------- | ------------------------------------------------------------------------------------ |
+| `hello`     | `token?`, `version`, `info{userAgent,width,height}` (primer mensaje, ≤10 s)          |
+| `heartbeat` | cada 15 s: `currentMedia`, `state`, `showingCameras`, `streams`, `fps`, `latencyMs`… |
+| `ping`      | → `pong`                                                                             |
+
+core → player
+
+| type          | campos                                                                          |
+| ------------- | ------------------------------------------------------------------------------- |
+| `pairing`     | `code` (6 dígitos), `branding`                                                  |
+| `paired`      | `token`, `screenId` (el player lo guarda en localStorage + cookie)              |
+| `unpaired`    | el player borra su token y vuelve a emparejar                                   |
+| `config`      | `screen`, `branding`, `playlist{items[]}`, `cameras[{id,name,prewarm,liveUrl}]` |
+| `show_camera` | `mode`, `pip{position,size}`, `cameras[]`, `banner`, `sound`, `pauseAds`        |
+| `hide_camera` |                                                                                 |
+| `reload`      |                                                                                 |
+| `identify`    | `name`, `durationMs`                                                            |
+
+Video en vivo: `ws(s)://host/live/{cameraId}?token=…` (o cookie `vc_player`) — protocolo MSE de
+go2rtc (`{"type":"mse","value":"<codecs>"}` → `{"type":"mse","value":"<mime>"}` + segmentos fMP4).
+
+### Robustez del player
+
+- Dos slots alternados con crossfade (sin pantallazo negro).
+- Service Worker: shell offline + caché de videos con soporte de `Range`; la última config se
+  guarda en localStorage para arrancar sin red.
+- Watchdogs: recarga si el video no avanza en 20 s; reconexión WS con backoff exponencial y
+  jitter; reconexión de streams sin datos por 10 s; si se pierde el WS mostrando cámara, se oculta
+  a los 15 s.

@@ -1,0 +1,21 @@
+node_modules/
+dist/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+# runtime data
+data/
+core/data/
+deploy/data/
+deploy/frigate/config/
+deploy/frigate/media/
+deploy/mosquitto/
+deploy/caddy/
+deploy/docker-compose.override.yml
+*.sqlite
+*.db
+secret.key
+.DS_Store
+Thumbs.db

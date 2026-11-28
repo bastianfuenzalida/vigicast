@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>VigiCast Player</title>
+    <link rel="stylesheet" href="player.css" />
+  </head>
+  <body>
+    <div id="ads" aria-hidden="true"></div>
+
+    <div id="empty" class="screen hidden">
+      <img class="logo" alt="" />
+      <div class="product"></div>
+      <div class="msg" data-i18n="noContent"></div>
+    </div>
+
+    <div id="cams"></div>
+    <div id="banner" class="hidden-layer">
+      <img class="logo" alt="" /><span class="text"></span>
+    </div>
+
+    <div id="pairing" class="screen hidden">
+      <img class="logo" alt="" />
+      <div class="product"></div>
+      <div class="label" data-i18n="pairCode"></div>
+      <div class="code">------</div>
+      <div class="msg" data-i18n="pairHelp"></div>
+      <div class="server"></div>
+    </div>
+
+    <div id="identify" class="hidden"></div>
+    <div id="status-dot" title="offline"></div>
+    <pre id="debug" class="hidden"></pre>
+
+    <script src="live.js"></script>
+    <script src="player.js"></script>
+  </body>
+</html>
