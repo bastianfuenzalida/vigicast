@@ -29,20 +29,19 @@ Requisitos: CPU x86-64 (Intel con iGPU recomendado para OpenVINO), 4 GB RAM, 20 
 en la misma red que el grabador.
 
 ```bash
-git clone <repo> vigicast && cd vigicast
+git clone git@github.com:<org>/vigicast.git ~/vigicast && cd ~/vigicast
 sudo ./deploy/install.sh
+# si te agregó al grupo docker: cierra la sesión SSH y vuelve a entrar
 ```
 
 El script instala Docker, pregunta puerto / dominio (HTTPS automático con Caddy) / zona horaria
 / MASTER_KEY opcional, genera `deploy/.env` (con contraseña MQTT aleatoria), detecta GPU Intel y
 Google Coral para Frigate y levanta el stack. Solo Caddy expone puertos; Frigate, go2rtc y
-Mosquitto quedan en la red interna de Docker.
+Mosquitto quedan en la red interna de Docker. También agrega tu usuario al grupo `docker` para
+usar `docker compose` y `update.sh` sin `sudo`. Frigate va fijado a una versión exacta
+(`FRIGATE_IMAGE`, ver [docs/frigate.md](docs/frigate.md)).
 
-**Actualizar:**
-
-```bash
-cd deploy && docker compose pull && docker compose up -d
-```
+**Actualizar:** `./deploy/update.sh` (ver «Flujo de desarrollo»).
 
 Las migraciones de base de datos se aplican automáticamente al arrancar.
 
@@ -63,8 +62,10 @@ Abre `http://IP-DEL-SERVIDOR/admin`. El asistente pide:
    clave → **Probar** (muestra el modelo). Al guardar se abre **Descubrir canales**: marca los
    canales a importar (los nombres vienen del XVR vía `ChannelTitle`) y elige stream _sub_ para
    detección.
-2. **Cámaras → 👁 Vista previa** para confirmar imagen. Usa **Probar stream**: si el codec es
-   H.265, activa _Transcodificar a H.264_ en la cámara (los navegadores no reproducen H.265).
+2. **Cámaras → 👁 Vista previa** para confirmar imagen. Usa **Probar stream** sobre el stream de
+   detección: guarda su ancho/alto (obligatorio en Frigate 0.17; también hay un botón para todas
+   las cámaras en **Sistema → Frigate**). Si el codec es H.265, activa _Transcodificar a H.264_
+   en la cámara (los navegadores no reproducen H.265).
 3. **Cámaras → Zonas**: **Nueva zona**, haz clic sobre la imagen para dibujar el polígono
    (arrastra para mover puntos, clic derecho para borrar, manijas intermedias para insertar),
    **Terminar** y **Guardar**. Opcional: máscaras de movimiento.
@@ -79,6 +80,43 @@ Abre `http://IP-DEL-SERVIDOR/admin`. El asistente pide:
    (`📹 Zona videovigilada – {camera}`).
 8. **Probar**: botón **▶ Probar** en la regla, **Mostrar en pantallas** en la vista previa de la
    cámara, o _Prueba rápida_ en Inicio. Pasa por el motor de reglas igual que una detección real.
+
+## Flujo de desarrollo
+
+El servidor **solo** recibe cambios por git; nunca se edita código en él.
+
+```text
+PC (Windows)                         GitHub (privado)            Servidor vigicast (192.168.50.153)
+editar → npm test / lint / build  →  git push            →       cd ~/vigicast && ./deploy/update.sh
+```
+
+`deploy/update.sh` (en el servidor, como `bastian`, sin sudo):
+
+1. Aborta con un mensaje claro si hay cambios locales sin commitear en archivos versionados
+   (`deploy/.env`, `deploy/data` y la config generada de Frigate están en `.gitignore` y no cuentan).
+2. `git pull --ff-only`, `docker compose build core`, `docker compose up -d`.
+3. Muestra `docker compose ps` y las últimas 50 líneas de log de `core` y `frigate`.
+
+Las migraciones de la base de datos corren solas al arrancar core.
+
+## Depurar en el servidor
+
+```bash
+cd ~/vigicast/deploy
+docker compose ps                                  # estado y healthcheck de cada servicio
+docker compose logs -f --tail=100 core             # API, reglas, MQTT, players (JSON pino)
+docker compose logs -f --tail=100 frigate          # cámaras, detector, errores de config
+docker compose logs --tail=100 mosquitto caddy
+docker compose logs core | grep -E '"level":(40|50)'   # solo warnings/errores de core
+docker compose exec core node -e "fetch('http://frigate:5000/api/version').then(r=>r.text()).then(console.log)"
+docker compose exec frigate cat /config/config.yml | head -50   # config vigente (contiene credenciales)
+docker compose restart core                        # reiniciar un servicio
+docker stats --no-stream                           # CPU / RAM por contenedor
+```
+
+Desde el navegador: **Sistema → Estado** (Frigate, MQTT, FPS por cámara), **Sistema → Frigate**
+(errores bloqueantes, alerta de config modificado, vista previa del config) y `/player/?debug=1`
+en una pantalla.
 
 ## Desarrollo
 
@@ -100,8 +138,11 @@ npm run dev -w admin
 
 ## Seguridad
 
-- Credenciales de grabadores y URLs RTSP cifradas con AES-256-GCM (MASTER_KEY); la API solo
-  las devuelve enmascaradas.
+- Credenciales de grabadores y URLs RTSP cifradas con AES-256-GCM (MASTER_KEY) en la base de
+  VigiCast; la API solo las devuelve enmascaradas. **Frigate necesita las URLs RTSP en claro**:
+  quedan dentro de `deploy/frigate/config/config.yml` (permisos 600, volumen no expuesto por red,
+  ignorado por git). Protege el acceso al servidor y a sus respaldos.
+- Frigate (5000/8971), go2rtc (1984) y el restream RTSP (8554) nunca se publican en el compose.
 - Contraseñas con bcrypt; sesiones en cookie `httpOnly` + `SameSite=Strict` (+ `Secure` en HTTPS);
   rate limiting en el login; verificación de `Origin` en peticiones que modifican datos.
 - Roles: **administrador** (todo) y **operador** (contenido, playlists y asignación de playlist).
@@ -109,4 +150,5 @@ npm run dev -w admin
 - El player nunca habla con go2rtc: core hace de proxy autenticado en `/live/{id}` y cada
   pantalla solo puede abrir las cámaras de sus reglas.
 
-Ver [docs/architecture.md](docs/architecture.md) y [docs/roadmap.md](docs/roadmap.md).
+Ver [docs/architecture.md](docs/architecture.md), [docs/frigate.md](docs/frigate.md) y
+[docs/roadmap.md](docs/roadmap.md).

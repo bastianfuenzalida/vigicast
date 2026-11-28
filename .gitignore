@@ -5,12 +5,17 @@ coverage/
 .env
 .env.*
 !.env.example
-# runtime data
+
+# runtime data (never commit: contains DB, media, keys, RTSP credentials)
 data/
 core/data/
+deploy/.env
 deploy/data/
-deploy/frigate/config/
 deploy/frigate/media/
+deploy/frigate/config/config.yml*
+deploy/frigate/config/config.backup.yml
+deploy/frigate/config/*.db*
+deploy/frigate/config/model_cache/
 deploy/mosquitto/
 deploy/caddy/
 deploy/docker-compose.override.yml

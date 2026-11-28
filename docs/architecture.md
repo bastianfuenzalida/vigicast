@@ -54,6 +54,12 @@ MQTT: `frigate/zone12/person = N` → evento `{cameraId: 3, zoneId: 12, active: 
 - Cuando todas las zonas de la activación quedan inactivas se programa su fin a
   `ahora + permanencia`; una nueva detección lo cancela.
 - Al terminar comienza el **cooldown** de esa (regla, cámara).
+- Un evento de salida (`active=false`) se descuenta de **todas** las activaciones de la cámara,
+  aunque la regla se haya editado; al editar una regla se podan las zonas que ya no vigila.
+- **Tiempo máximo** (`max_show_seconds`, 300 s por defecto, 0 = sin límite): si se pierde el
+  mensaje "0" de MQTT la activación se corta igual y aplica cooldown.
+- `anyZone` solo lo emite el disparo manual. El evento de cámara completa de Frigate
+  (`frigate/camN/person`) llega con `zoneId=null, anyZone=false` y no dispara reglas de zona.
 - Por pantalla gana la activación de **mayor prioridad**; con empate se queda la que ya estaba
   (sin parpadeo). En modo `split` se muestran todas las cámaras activas (máx. 4).
 - core es la fuente de verdad: el player solo ejecuta `show_camera` / `hide_camera`.

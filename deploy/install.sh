@@ -28,9 +28,21 @@ if ! command -v docker >/dev/null 2>&1; then
   apt-get update -y
   apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
   systemctl enable --now docker
-  if [[ -n "${SUDO_USER:-}" ]]; then usermod -aG docker "$SUDO_USER" || true; fi
 else
   c_info "Docker ya está instalado ($(docker --version))"
+fi
+
+# Let the invoking user run "docker compose" (and deploy/update.sh) without sudo.
+TARGET_USER="${SUDO_USER:-}"
+GROUP_ADDED=0
+if [[ -n "$TARGET_USER" && "$TARGET_USER" != "root" ]]; then
+  if id -nG "$TARGET_USER" | tr ' ' '\n' | grep -qx docker; then
+    c_info "El usuario $TARGET_USER ya está en el grupo docker"
+  else
+    usermod -aG docker "$TARGET_USER"
+    GROUP_ADDED=1
+    c_info "Usuario $TARGET_USER agregado al grupo docker"
+  fi
 fi
 
 # ------------------------------------------------------------------ .env
@@ -65,6 +77,8 @@ else
   chmod 600 "$ENV_FILE"
   c_info "Escrito $ENV_FILE"
 fi
+# The deploy user (not root) runs update.sh / docker compose, so it must be able to read .env.
+[[ -n "$TARGET_USER" ]] && chown "$TARGET_USER": "$ENV_FILE"
 
 # ------------------------------------------------------------------ hardware acceleration
 OVERRIDE="$DEPLOY_DIR/docker-compose.override.yml"
@@ -83,7 +97,7 @@ if [[ ${#DEVICES[@]} -gt 0 || $USB_CORAL -eq 1 ]]; then
     echo "  frigate:"
     echo "    devices:"
     for d in "${DEVICES[@]}"; do echo "      - $d"; done
-    [[ $USB_CORAL -eq 1 ]] && echo "      - /dev/bus/usb:/dev/bus/usb"
+    if [[ $USB_CORAL -eq 1 ]]; then echo "      - /dev/bus/usb:/dev/bus/usb"; fi
   } >"$OVERRIDE"
   c_info "Escrito $OVERRIDE (elige el detector en Sistema → Frigate)"
 fi
@@ -91,12 +105,10 @@ fi
 # ------------------------------------------------------------------ start
 mkdir -p "$DEPLOY_DIR"/{data,frigate/config,frigate/media,mosquitto/data,caddy/data,caddy/config}
 cd "$DEPLOY_DIR"
-c_info "Descargando imágenes…"
-if ! docker compose pull --ignore-buildable 2>/dev/null; then docker compose pull caddy frigate mosquitto; fi
-if ! docker compose pull core 2>/dev/null; then
-  c_warn "Imagen de core no disponible en el registro: compilando localmente…"
-  docker compose build core
-fi
+c_info "Descargando imágenes (Frigate $(grep -E '^FRIGATE_IMAGE=' "$ENV_FILE" | cut -d= -f2))…"
+docker compose pull caddy frigate mosquitto
+c_info "Compilando core desde este repositorio…"
+docker compose build core
 docker compose up -d
 
 IP="$(hostname -I | awk '{print $1}')"
@@ -112,3 +124,9 @@ fi
 echo "   Panel:   ${URL}/admin   (asistente de primer arranque)"
 echo "   Player:  ${URL}/player  (ábrelo en cada TV)"
 echo "   Logs:    cd $DEPLOY_DIR && docker compose logs -f core"
+echo "   Update:  $DEPLOY_DIR/update.sh"
+if [[ $GROUP_ADDED -eq 1 ]]; then
+  echo
+  c_warn "IMPORTANTE: $TARGET_USER fue agregado al grupo docker. Cierra la sesión SSH y vuelve a"
+  c_warn "entrar para que surta efecto (hasta entonces 'docker' sin sudo dará 'permission denied')."
+fi

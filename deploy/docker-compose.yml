@@ -37,7 +37,7 @@ services:
       MQTT_PASSWORD: ${MQTT_PASSWORD:?set MQTT_PASSWORD in .env}
       FRIGATE_URL: http://frigate:5000
       GO2RTC_URL: http://frigate:1984
-      FRIGATE_CONFIG_VERSION: ${FRIGATE_CONFIG_VERSION:-0.16-0}
+      FRIGATE_CONFIG_VERSION: ${FRIGATE_CONFIG_VERSION:-0.17-0}
       COOKIE_SECURE: ${COOKIE_SECURE:-auto}
     volumes:
       - ./data:/data
@@ -47,8 +47,11 @@ services:
     networks: [vigicast]
 
   frigate:
-    image: ${FRIGATE_IMAGE:-ghcr.io/blakeblackshear/frigate:stable}
+    # Pinned version (set FRIGATE_IMAGE in .env, never ":stable"). See docs/frigate.md.
+    image: ${FRIGATE_IMAGE:-ghcr.io/blakeblackshear/frigate:0.17.2}
     restart: unless-stopped
+    # SECURITY: no "ports:" on purpose. Frigate API (5000/8971), go2rtc (1984) and RTSP restream
+    # (8554) are only reachable by core over the internal network. Do not publish them.
     shm_size: ${FRIGATE_SHM_SIZE:-256mb}
     environment:
       TZ: ${TZ:-America/Santiago}
