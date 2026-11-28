@@ -1,0 +1,1 @@
+ALTER TABLE `rules` ADD `max_show_seconds` integer DEFAULT 300 NOT NULL;

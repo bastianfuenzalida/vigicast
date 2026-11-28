@@ -99,6 +99,8 @@ export class FrigateMqttSource extends BaseTriggerSource {
     this.emit({
       cameraId: entry.cameraId,
       zoneId: entry.zoneId,
+      // Camera-wide events (frigate/camN/label) are NOT wildcards: only manual triggers are.
+      anyZone: false,
       active,
       ts: Date.now(),
       source: 'frigate',

@@ -30,6 +30,7 @@ export function loadEngineRules(db: DB): EngineRule[] {
       bannerText: r.bannerText,
       sound: r.sound,
       pauseAds: r.pauseAds,
+      maxShowMs: r.maxShowSeconds * 1000,
     }));
 }
 
@@ -63,7 +64,7 @@ export class RuleRuntime {
   }
 
   reload() {
-    this.emit(this.engine.setRules(loadEngineRules(this.db)));
+    this.emit(this.engine.setRules(loadEngineRules(this.db), Date.now()));
   }
 
   handleTrigger(e: TriggerEvent) {

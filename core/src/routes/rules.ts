@@ -22,6 +22,8 @@ const ruleBody = z.object({
   sound: z.enum(['none', 'chime', 'beep']).default('none'),
   pauseAds: z.boolean().default(false),
   prewarm: z.boolean().default(true),
+  /** 0 = no limit. */
+  maxShowSeconds: z.number().int().min(0).max(86_400).default(300),
   sources: z
     .array(
       z.object({ cameraId: z.number().int(), zoneId: z.number().int().nullable().default(null) }),

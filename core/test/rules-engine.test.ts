@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RuleEngine, type EngineRule } from '../src/rules/engine.js';
+import { DEFAULT_MAX_SHOW_MS, RuleEngine, type EngineRule } from '../src/rules/engine.js';
 import type { TriggerEvent } from '../src/triggers/types.js';
 
 const rule = (over: Partial<EngineRule> = {}): EngineRule => ({
@@ -17,6 +17,7 @@ const rule = (over: Partial<EngineRule> = {}): EngineRule => ({
   bannerText: null,
   sound: 'none',
   pauseAds: false,
+  maxShowMs: DEFAULT_MAX_SHOW_MS,
   ...over,
 });
 
@@ -225,5 +226,89 @@ describe('RuleEngine — matching, schedule, screens', () => {
     e.setRules([rule()]);
     e.handleEvent(ev(10, 100, true), 0);
     expect(e.setRules([])).toEqual([{ screenId: 1, display: null }]);
+  });
+});
+
+describe('RuleEngine — robustez (pegado de activaciones)', () => {
+  it('a) zona removida de la regla con activación viva → se oculta tras la permanencia', () => {
+    const e = new RuleEngine();
+    e.setRules([rule({ dwellMs: 2000, sources: [{ cameraId: 10, zoneId: 100 }] })], 0);
+    e.handleEvent(ev(10, 100, true), 0);
+    // the rule is edited: now it watches zone 101 only, and zone 100's "left" is never matched
+    expect(
+      e.setRules([rule({ dwellMs: 2000, sources: [{ cameraId: 10, zoneId: 101 }] })], 1000),
+    ).toEqual([]);
+    expect(e.tick(2999)).toEqual([]);
+    expect(e.tick(3000)).toEqual([{ screenId: 1, display: null }]);
+  });
+
+  it('a2) "salió" se aplica aunque la regla ya no tenga esa zona entre sus fuentes', () => {
+    const e = new RuleEngine();
+    e.setRules(
+      [
+        rule({
+          sources: [
+            { cameraId: 10, zoneId: 100 },
+            { cameraId: 10, zoneId: 101 },
+          ],
+          dwellMs: 1000,
+        }),
+      ],
+      0,
+    );
+    e.handleEvent(ev(10, 100, true), 0);
+    e.handleEvent(ev(10, 101, true), 0);
+    e.setRules([rule({ sources: [{ cameraId: 10, zoneId: 101 }], dwellMs: 1000 })], 10); // drops zone 100
+    e.handleEvent(ev(10, 101, false), 20);
+    expect(e.tick(1020)).toEqual([{ screenId: 1, display: null }]);
+  });
+
+  it('b) si se pierde el mensaje "0", la activación termina por maxShowMs y aplica cooldown', () => {
+    const e = new RuleEngine();
+    e.setRules([rule({ maxShowMs: 60_000, cooldownMs: 10_000 })]);
+    e.handleEvent(ev(10, 100, true), 0);
+    expect(e.tick(59_999)).toEqual([]);
+    expect(e.tick(60_000)).toEqual([{ screenId: 1, display: null }]);
+    expect(e.handleEvent(ev(10, 100, true), 65_000)).toEqual([]); // cooldown
+    expect(e.handleEvent(ev(10, 100, true), 70_000)).toHaveLength(1);
+  });
+
+  it('b2) maxShowMs = 0 desactiva el límite', () => {
+    const e = new RuleEngine();
+    e.setRules([rule({ maxShowMs: 0 })]);
+    e.handleEvent(ev(10, 100, true), 0);
+    expect(e.tick(24 * 3600_000)).toEqual([]);
+  });
+
+  it('c) un evento de cámara completa NO dispara una regla configurada solo para una zona', () => {
+    const e = new RuleEngine();
+    e.setRules([rule({ sources: [{ cameraId: 10, zoneId: 100 }] })]);
+    expect(e.handleEvent(ev(10, null, true, { anyZone: false, source: 'frigate' }), 0)).toEqual([]);
+    expect(e.getDisplay(1)).toBeNull();
+  });
+
+  it('d) el disparo manual (anyZone) dispara reglas de zona y su liberación las oculta', () => {
+    const e = new RuleEngine();
+    e.setRules([rule({ sources: [{ cameraId: 10, zoneId: 100 }], dwellMs: 1000 })]);
+    expect(e.handleEvent(ev(10, null, true, { anyZone: true, source: 'manual' }), 0)).toHaveLength(
+      1,
+    );
+    // a real zone detection meanwhile, then it leaves: manual presence keeps it visible
+    e.handleEvent(ev(10, 100, true), 100);
+    e.handleEvent(ev(10, 100, false), 200);
+    expect(e.tick(5000)).toEqual([]);
+    e.handleEvent(ev(10, null, false, { anyZone: true, source: 'manual' }), 6000);
+    expect(e.tick(7000)).toEqual([{ screenId: 1, display: null }]);
+  });
+
+  it('cooldowns de reglas eliminadas se descartan', () => {
+    const e = new RuleEngine();
+    e.setRules([rule({ dwellMs: 0, cooldownMs: 60_000 })]);
+    e.handleEvent(ev(10, 100, true), 0);
+    e.handleEvent(ev(10, 100, false), 0);
+    e.tick(1);
+    e.setRules([]);
+    e.setRules([rule({ dwellMs: 0, cooldownMs: 60_000 })]); // same id re-created
+    expect(e.handleEvent(ev(10, 100, true), 10)).toHaveLength(1);
   });
 });

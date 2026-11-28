@@ -258,6 +258,8 @@ export const rules = sqliteTable('rules', {
   sound: text('sound').notNull().default('none'),
   pauseAds: integer('pause_ads', { mode: 'boolean' }).notNull().default(false),
   prewarm: integer('prewarm', { mode: 'boolean' }).notNull().default(true),
+  /** Safety cut-off for one activation, in seconds (0 = no limit). */
+  maxShowSeconds: integer('max_show_seconds').notNull().default(300),
   createdAt: integer('created_at').notNull().$defaultFn(now),
   updatedAt: integer('updated_at').notNull().$defaultFn(now),
 });

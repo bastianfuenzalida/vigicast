@@ -151,6 +151,8 @@ describe('FrigateMqttSource', () => {
       [1, 5, true],
       [1, 5, false],
     ]);
+    // only the manual trigger may emit wildcard events
+    expect(events.every((e) => e.anyZone === false)).toBe(true);
     src.handleMessage('frigate/zone5/person', '1');
     src.handleMessage('frigate/available', 'offline');
     expect(events.at(-1)?.active).toBe(false);
