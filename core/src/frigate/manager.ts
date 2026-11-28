@@ -1,4 +1,5 @@
 import { desc, eq } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Logger } from 'pino';
@@ -8,7 +9,9 @@ import type { CameraService, RecorderRow } from '../cameras/service.js';
 import { maskUrl } from '../lib/crypto.js';
 import type { SettingsService } from '../settings/service.js';
 import {
+  FrigateConfigError,
   generateFrigateConfig,
+  missingDetectSize,
   type FrigateCameraInput,
   type FrigateGenInput,
 } from './generator.js';
@@ -26,11 +29,16 @@ export interface FrigateManagerOptions {
 }
 
 export interface GeneratedConfig {
-  yaml: string;
+  /** Null when there are blocking errors. */
+  yaml: string | null;
+  /** Cameras skipped (e.g. missing URL). */
   warnings: { cameraId: number; error: string }[];
+  /** Blocking problems: the config cannot be applied until fixed. */
+  errors: { cameraId: number; error: string }[];
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
 export class FrigateManager {
   private state: { state: ApplyState; message?: string; at?: number } = { state: 'idle' };
@@ -102,7 +110,23 @@ export class FrigateManager {
 
   generate(masked = false): GeneratedConfig {
     const { input, warnings } = this.buildInput(masked);
-    return { yaml: generateFrigateConfig(input), warnings };
+    const errors = missingDetectSize(input.cameras).map((c) => ({
+      cameraId: c.id,
+      error: 'detect_size_missing',
+    }));
+    if (errors.length) return { yaml: null, warnings, errors };
+    try {
+      return { yaml: generateFrigateConfig(input), warnings, errors };
+    } catch (e) {
+      if (e instanceof FrigateConfigError) {
+        return {
+          yaml: null,
+          warnings,
+          errors: e.cameras.map((c) => ({ cameraId: c.id, error: e.code })),
+        };
+      }
+      throw e;
+    }
   }
 
   lastApplied() {
@@ -114,10 +138,27 @@ export class FrigateManager {
       .get();
   }
 
-  /** True when the DB has changes not yet applied to Frigate. */
+  /** True when the DB has changes not yet applied to Frigate (or it cannot be generated). */
   isDirty(): boolean {
     const last = this.lastApplied();
-    return !last || last.yaml !== this.generate().yaml;
+    const { yaml } = this.generate();
+    return !last || yaml === null || last.yaml !== yaml;
+  }
+
+  /**
+   * Detects Frigate rewriting config.yml (its in-place schema migration): the file on disk no
+   * longer matches what VigiCast last applied. Usually means FRIGATE_CONFIG_VERSION is stale.
+   */
+  configDrift(): { modified: boolean; expectedHash: string | null; actualHash: string | null } {
+    const last = this.lastApplied();
+    const actual = fs.existsSync(this.configFile) ? fs.readFileSync(this.configFile, 'utf8') : null;
+    const expectedHash = last ? sha256(last.yaml) : null;
+    const actualHash = actual === null ? null : sha256(actual);
+    return {
+      modified: !!expectedHash && !!actualHash && expectedHash !== actualHash,
+      expectedHash,
+      actualHash,
+    };
   }
 
   applyState() {
@@ -128,7 +169,9 @@ export class FrigateManager {
   ensureInitialConfig() {
     if (fs.existsSync(this.configFile)) return;
     fs.mkdirSync(this.opts.configDir, { recursive: true });
-    const { yaml } = this.generate();
+    // If cameras are not ready yet (e.g. missing detect size) start Frigate with the placeholder.
+    const yaml =
+      this.generate().yaml ?? generateFrigateConfig({ ...this.buildInput().input, cameras: [] });
     fs.writeFileSync(this.configFile, yaml, { mode: 0o600 });
     this.db
       .insert(frigateConfigVersions)
@@ -164,8 +207,10 @@ export class FrigateManager {
    * waits up to applyTimeoutS for Frigate to come back and rolls back to the previous file if not.
    * Runs in background; poll applyState().
    */
-  startApply(userId: number | null): { started: boolean } {
+  startApply(userId: number | null): { started: boolean; errors?: GeneratedConfig['errors'] } {
     if (this.state.state === 'applying') return { started: false };
+    const { errors } = this.generate();
+    if (errors.length) return { started: false, errors };
     this.state = { state: 'applying', at: Date.now() };
     this.apply(userId).catch((e) => {
       this.log.error({ err: e }, 'Frigate apply crashed');
@@ -175,7 +220,15 @@ export class FrigateManager {
   }
 
   private async apply(userId: number | null) {
-    const { yaml } = this.generate();
+    const { yaml, errors } = this.generate();
+    if (yaml === null) {
+      this.state = {
+        state: 'failed',
+        message: errors.map((e) => e.error).join(', '),
+        at: Date.now(),
+      };
+      return;
+    }
     const previous = fs.existsSync(this.configFile)
       ? fs.readFileSync(this.configFile, 'utf8')
       : null;
@@ -236,7 +289,21 @@ export class FrigateManager {
     await sleep(8000);
     const deadline = Date.now() + this.opts.applyTimeoutS * 1000;
     while (Date.now() < deadline) {
-      if (await this.version()) return finish('applied');
+      if (await this.version()) {
+        // Give Frigate a moment to finish any in-place migration, then compare hashes.
+        await sleep(3000);
+        const actual = fs.existsSync(this.configFile)
+          ? fs.readFileSync(this.configFile, 'utf8')
+          : null;
+        if (actual !== null && sha256(actual) !== sha256(yaml)) {
+          this.log.warn('Frigate rewrote config.yml after start (schema migration?)');
+          return finish(
+            'applied',
+            'config_modified_by_frigate: Frigate modificó el config: revisar FRIGATE_CONFIG_VERSION',
+          );
+        }
+        return finish('applied');
+      }
       await sleep(2000);
     }
 

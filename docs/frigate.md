@@ -1,0 +1,102 @@
+# Frigate en VigiCast
+
+VigiCast genera el `config.yml` de Frigate desde la base de datos (`core/src/frigate/generator.ts`)
+y lo aplica con `POST /api/config/save?save_option=restart`. Frigate corre **solo en la red
+interna de Docker**: su API (5000/8971), go2rtc (1984) y el restream RTSP (8554) no se publican.
+
+## Versión fijada
+
+- Imagen: `FRIGATE_IMAGE=ghcr.io/blakeblackshear/frigate:0.17.2` en `deploy/.env`. Nunca uses
+  `:stable`: una actualización de Frigate puede cambiar el esquema del config y se hace a propósito.
+- Esquema: `FRIGATE_CONFIG_VERSION` (por defecto `0.17-0`) se escribe como `version:` en el
+  config. Si coincide con el esquema de la imagen, Frigate **no** migra (no reescribe) el archivo.
+
+### Confirmar `FRIGATE_CONFIG_VERSION` en el servidor
+
+El valor `0.17-0` se dedujo del patrón de versiones de Frigate (`0.14`, `0.15-1`, `0.16-0`…) y
+**no se pudo verificar desde el PC de desarrollo**. Confírmalo una vez por cada versión de imagen:
+
+```bash
+cd ~/vigicast/deploy
+IMG=$(grep -E '^FRIGATE_IMAGE=' .env | cut -d= -f2)
+mkdir -p /tmp/frigate-probe && cat >/tmp/frigate-probe/config.yml <<'EOF'
+mqtt:
+  enabled: false
+cameras:
+  dummy:
+    enabled: false
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/dummy
+          roles: [detect]
+    detect:
+      width: 640
+      height: 360
+EOF
+# Config SIN "version:" → Frigate aplica todas sus migraciones y escribe la versión actual.
+docker run --rm -d --name frigate-probe --shm-size=128mb -v /tmp/frigate-probe:/config "$IMG"
+sleep 40; docker logs frigate-probe 2>&1 | grep -iE 'migrat|version' | tail -5
+docker stop frigate-probe
+grep -E '^version:' /tmp/frigate-probe/config.yml    # → p.ej. "version: 0.17-0"
+```
+
+Si el valor difiere, ajusta `FRIGATE_CONFIG_VERSION` en `deploy/.env`, corre `./deploy/update.sh`
+y vuelve a **Sistema → Frigate → Aplicar cambios**. Luego borra `/tmp/frigate-probe` (`sudo rm -rf`,
+Frigate escribe como root).
+
+### Alerta «Frigate modificó el config»
+
+Tras aplicar, core compara el SHA-256 del `config.yml` que escribió con el que queda en disco
+cuando Frigate ya arrancó (y en cada consulta de **Sistema → Frigate**). Si difieren, Frigate
+reescribió el archivo (normalmente una migración de esquema → `FRIGATE_CONFIG_VERSION` desfasado),
+o alguien lo editó a mano. Corrige la versión como arriba y vuelve a aplicar: la alerta desaparece
+cuando el archivo vuelve a coincidir.
+
+> Si la alerta aparece siempre, incluso con la versión correcta, puede que `config/save`
+> re-serialice el YAML en esta versión. Compara `deploy/frigate/config/config.yml` con la vista
+> previa del panel (`diff`) para distinguir los casos.
+
+## Resolución de detección obligatoria
+
+Desde 0.17 VigiCast escribe siempre `detect.width/height`. Si una cámara habilitada no los tiene:
+
+- el generador falla con `detect_size_missing` y nombra las cámaras;
+- **Sistema → Frigate** muestra el error, deshabilita «Aplicar» y ofrece
+  «Detectar resolución de las cámaras que faltan» (ffprobe del stream de detección);
+- en **Cámaras → Vista previa → Probar stream**, probar el stream de detección guarda su ancho/alto.
+
+Para el sub-stream típico de un XVR Dahua (704×480 o 640×360) la detección en CPU es liviana. No uses
+el stream principal (1080p/4K) para detectar en una VM sin GPU.
+
+## Claves a verificar contra la documentación de 0.17
+
+La documentación pública ya corresponde a 0.18 y la página de referencia (`/configuration/reference`)
+no estaba disponible al revisar. Confirmado: presets `preset-vaapi`, `preset-intel-qsv-h264`,
+`preset-rpi-64-h264`; Edge TPU `type: edgetpu` + `device: usb|pci`; zonas con `coordinates`
+relativas, `inertia`, `objects`.
+
+**Pendiente de confirmar en el servidor** (si Frigate rechaza el config, el mensaje aparece en
+Sistema → Frigate y se mantiene la configuración anterior):
+
+| Clave generada                                                                                           | Qué revisar                                                                                                             |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `zones.<z>.filters.<label>.threshold`                                                                    | Que los filtros por zona sigan aceptando `threshold`.                                                                   |
+| `detectors.cpu1.num_threads`                                                                             | Que siga siendo válido para `type: cpu`.                                                                                |
+| `model:` OpenVINO (`ssdlite_mobilenet_v2.xml`, `input_tensor: nhwc`, `input_pixel_format: bgr`, 300×300) | Que el modelo siga incluido en `/openvino-model` de la imagen 0.17.2: `docker compose exec frigate ls /openvino-model`. |
+
+Para validar un cambio sin tocar producción usa la misma técnica de arriba con el config generado
+(Sistema → Frigate muestra la vista previa con credenciales ocultas).
+
+## Credenciales
+
+Las URLs RTSP (con usuario/clave del XVR) están **cifradas (AES-256-GCM) en la base de VigiCast**,
+pero Frigate necesita leerlas en claro: quedan en `deploy/frigate/config/config.yml` (permisos 600,
+volumen no expuesto por red, ignorado por git). Protege el acceso SSH/root al servidor y los respaldos
+de ese directorio.
+
+## Recursos (VM 2 vCPU / 4 GB)
+
+Detector `cpu` (Sistema → Frigate → Detector) con 2 hilos, 5 fps de detección y sub-stream. OpenVINO
+CPU también funciona en CPUs Intel con AVX2 y suele rendir mejor; prueba ambos y mira
+«FPS cámara / detección» en Sistema → Estado. `FRIGATE_SHM_SIZE=256mb` alcanza para ~8 cámaras a
+704×480.

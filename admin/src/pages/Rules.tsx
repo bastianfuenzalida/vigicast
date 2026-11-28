@@ -44,6 +44,7 @@ export function RulesPage() {
     sound: 'none',
     pauseAds: false,
     prewarm: true,
+    maxShowSeconds: 300,
     sources: cameras.data?.[0] ? [{ cameraId: cameras.data[0].id, zoneId: null }] : [],
     screenIds: screens.data?.map((s) => s.id) ?? [],
   });
@@ -379,6 +380,16 @@ function RuleForm({
               className="input"
               value={f.priority}
               onChange={(e) => set('priority', Number(e.target.value))}
+            />
+          </Field>
+          <Field label={t('rules.maxShow')} hint={t('rules.maxShowHint')}>
+            <input
+              type="number"
+              min={0}
+              max={86400}
+              className="input"
+              value={f.maxShowSeconds}
+              onChange={(e) => set('maxShowSeconds', Number(e.target.value))}
             />
           </Field>
         </div>

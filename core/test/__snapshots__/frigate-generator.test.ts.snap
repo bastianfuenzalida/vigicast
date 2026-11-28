@@ -45,6 +45,8 @@ cameras:
             - detect
     detect:
       enabled: true
+      width: 640
+      height: 360
       fps: 5
     objects:
       track:
@@ -82,9 +84,9 @@ cameras:
             - detect
     detect:
       enabled: true
-      fps: 5
       width: 704
       height: 480
+      fps: 5
     objects:
       track:
         - person
@@ -92,7 +94,7 @@ cameras:
         person:
           min_score: 0.5
           threshold: 0.6
-version: 0.16-0
+version: 0.17-0
 "
 `;
 
@@ -150,6 +152,8 @@ cameras:
             - detect
     detect:
       enabled: true
+      width: 640
+      height: 360
       fps: 5
     objects:
       track:
@@ -187,9 +191,9 @@ cameras:
             - detect
     detect:
       enabled: true
-      fps: 5
       width: 704
       height: 480
+      fps: 5
     objects:
       track:
         - person
@@ -197,7 +201,7 @@ cameras:
         person:
           min_score: 0.5
           threshold: 0.6
-version: 0.16-0
+version: 0.17-0
 "
 `;
 
@@ -234,6 +238,6 @@ cameras:
         - path: rtsp://127.0.0.1:8554/placeholder
           roles:
             - detect
-version: 0.16-0
+version: 0.17-0
 "
 `;

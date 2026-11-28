@@ -128,6 +128,15 @@ export function CamerasPage() {
                   <td className="text-xs">
                     {c.detectStream} / {c.viewStream}
                     {c.viewTranscode && <Badge color="amber">H.264</Badge>}
+                    <div className="mt-0.5">
+                      {c.detectWidth && c.detectHeight ? (
+                        <span className="text-slate-400">
+                          {c.detectWidth}×{c.detectHeight}
+                        </span>
+                      ) : (
+                        <Badge color="red">⚠ {t('cameras.detectSizeMissing')}</Badge>
+                      )}
+                    </div>
                   </td>
                   <td>
                     <Link to={`/cameras/${c.id}/zones`} className="text-brand hover:underline">
@@ -172,7 +181,9 @@ export function CamerasPage() {
           }}
         />
       )}
-      {preview && <PreviewModal camera={preview} onClose={() => setPreview(null)} />}
+      {preview && (
+        <PreviewModal camera={preview} onClose={() => setPreview(null)} onChanged={cams.reload} />
+      )}
     </>
   );
 }
@@ -191,14 +202,13 @@ function CameraForm({
   const { t } = useI18n();
   const { busy, run } = useAction();
   const [f, setF] = useState<Form>(initial);
-  const [autoSize, setAutoSize] = useState(!initial.detectWidth);
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((p) => ({ ...p, [k]: v }));
 
   const save = async () => {
     const body = {
       ...f,
-      detectWidth: autoSize ? null : f.detectWidth,
-      detectHeight: autoSize ? null : f.detectHeight,
+      detectWidth: f.detectWidth || null,
+      detectHeight: f.detectHeight || null,
       rtspMain: f.sourceType === 'rtsp' ? f.rtspMain : undefined,
       rtspSub: f.sourceType === 'rtsp' ? f.rtspSub : undefined,
     };
@@ -316,26 +326,23 @@ function CameraForm({
             hint={t('cameras.viewTranscodeHint')}
           />
         </div>
-        <Field label={t('cameras.detectSize')}>
-          <div className="space-y-2">
-            <Toggle checked={autoSize} onChange={setAutoSize} label={t('cameras.autoSize')} />
-            {!autoSize && (
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  className="input"
-                  value={f.detectWidth ?? 640}
-                  onChange={(e) => set('detectWidth', Number(e.target.value))}
-                />
-                ×
-                <input
-                  type="number"
-                  className="input"
-                  value={f.detectHeight ?? 360}
-                  onChange={(e) => set('detectHeight', Number(e.target.value))}
-                />
-              </div>
-            )}
+        <Field label={t('cameras.detectSize')} hint={t('cameras.detectSizeHint')}>
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              className="input"
+              placeholder="704"
+              value={f.detectWidth ?? ''}
+              onChange={(e) => set('detectWidth', Number(e.target.value) || null)}
+            />
+            ×
+            <input
+              type="number"
+              className="input"
+              placeholder="480"
+              value={f.detectHeight ?? ''}
+              onChange={(e) => set('detectHeight', Number(e.target.value) || null)}
+            />
           </div>
         </Field>
         <Field label={t('cameras.detectFps')}>
@@ -365,9 +372,18 @@ interface ProbeResult {
   error?: string;
   video?: { codec: string; width?: number; height?: number; fps?: number };
   warnings: string[];
+  savedDetectSize?: boolean;
 }
 
-function PreviewModal({ camera, onClose }: { camera: Camera; onClose: () => void }) {
+function PreviewModal({
+  camera,
+  onClose,
+  onChanged,
+}: {
+  camera: Camera;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
   const { t } = useI18n();
   const { toast } = useFeedback();
   const { busy, run } = useAction();
@@ -382,7 +398,15 @@ function PreviewModal({ camera, onClose }: { camera: Camera; onClose: () => void
     setProbe(null);
     const r = await run(() => api.post<ProbeResult>(`/api/cameras/${camera.id}/probe`, { stream }));
     setProbing(null);
-    if (r) setProbe(r);
+    if (r) {
+      setProbe(r);
+      if (r.savedDetectSize) {
+        toast(
+          t('cameras.detectSizeSaved', { w: r.video?.width ?? '?', h: r.video?.height ?? '?' }),
+        );
+        onChanged();
+      }
+    }
   };
   const fire = async () => {
     const r = await run(() =>
@@ -446,10 +470,10 @@ function PreviewModal({ camera, onClose }: { camera: Camera; onClose: () => void
           ↻ {t('common.refresh')}
         </Button>
         <Button size="sm" loading={probing === 'main'} onClick={() => doProbe('main')}>
-          {t('cameras.probe')} (main)
+          {t('cameras.probe')} (main){camera.detectStream === 'main' ? ' · det' : ''}
         </Button>
         <Button size="sm" loading={probing === 'sub'} onClick={() => doProbe('sub')}>
-          {t('cameras.probe')} (sub)
+          {t('cameras.probe')} (sub){camera.detectStream === 'sub' ? ' · det' : ''}
         </Button>
         <div className="flex-1" />
         <Button size="sm" variant="primary" loading={busy && !probing} onClick={fire}>

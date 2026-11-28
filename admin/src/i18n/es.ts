@@ -85,6 +85,7 @@ const es = {
     timeout: 'Tiempo de espera agotado',
     unexpected_response: 'Respuesta inesperada del equipo',
     recorder_and_channel_required: 'Selecciona grabador y canal',
+    detect_size_missing: 'falta el ancho/alto de detección (usa «Probar stream» en la cámara)',
   },
   setup: {
     title: 'Configuración inicial',
@@ -196,7 +197,10 @@ const es = {
     viewTranscodeHint:
       'Necesario si la cámara entrega H.265 (los navegadores no lo reproducen). Usa CPU.',
     detectSize: 'Resolución de detección',
-    autoSize: 'Automática',
+    detectSizeHint:
+      'Obligatoria en Frigate 0.17. Se completa sola con «Probar stream» del stream de detección.',
+    detectSizeMissing: 'Falta resolución',
+    detectSizeSaved: 'Resolución de detección guardada: {w}×{h}',
     detectFps: 'FPS de detección',
     zones: 'Zonas',
     editZones: 'Zonas',
@@ -328,6 +332,9 @@ const es = {
     prewarmHint:
       'Mantiene la conexión de video abierta en la pantalla. Desactívalo si el equipo es lento.',
     summary: '{cams} → {screens}',
+    maxShow: 'Tiempo máximo (s)',
+    maxShowHint:
+      'Corta la cámara aunque siga la detección (protege si se pierde el mensaje de salida). 0 = sin límite.',
     noScreens: 'Primero empareja una pantalla.',
     noCameras: 'Primero agrega una cámara.',
   },
@@ -383,6 +390,11 @@ const es = {
     },
     dirty: 'Cambios pendientes',
     upToDate: 'Al día',
+    blocking: 'No se puede aplicar la configuración:',
+    probeMissing: 'Detectar resolución de las cámaras que faltan',
+    configModified: 'Frigate modificó el config: revisar FRIGATE_CONFIG_VERSION',
+    configModifiedHint:
+      'El config.yml en disco ya no coincide con el que aplicó VigiCast (Frigate migró el esquema al arrancar). Versión configurada: {v}. Ver docs/frigate.md.',
     warnings: 'Cámaras omitidas',
     detector: 'Detector',
     detectorTypes: {

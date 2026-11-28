@@ -22,7 +22,7 @@ const schema = z.object({
   GO2RTC_URL: str('http://frigate:1984'),
   /** Directory shared with Frigate's /config volume. */
   FRIGATE_CONFIG_DIR: str('./data/frigate-config'),
-  FRIGATE_CONFIG_VERSION: str('0.16-0'),
+  FRIGATE_CONFIG_VERSION: str('0.17-0'),
   FRIGATE_APPLY_TIMEOUT_S: z.preprocess(emptyToUndef, z.coerce.number().int().default(60)),
   MQTT_URL: str('mqtt://mosquitto:1883'),
   MQTT_USER: str(),

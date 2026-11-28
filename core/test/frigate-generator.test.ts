@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { generateFrigateConfig, type FrigateGenInput } from '../src/frigate/generator.js';
+import {
+  FrigateConfigError,
+  generateFrigateConfig,
+  type FrigateGenInput,
+} from '../src/frigate/generator.js';
 
 const base = (over: Partial<FrigateGenInput> = {}): FrigateGenInput => ({
   mqtt: { host: 'mosquitto', port: 1883, topicPrefix: 'frigate', withCredentials: true },
   detector: { type: 'cpu', hwaccel: 'none', cpuThreads: 3 },
   snapshotsRetainDays: 7,
-  configVersion: '0.16-0',
+  configVersion: '0.17-0',
   cameras: [
     {
       id: 2,
@@ -24,7 +28,7 @@ const base = (over: Partial<FrigateGenInput> = {}): FrigateGenInput => ({
       detectUrl: 'rtsp://admin:pw@192.168.1.108:554/cam/realmonitor?channel=1&subtype=1',
       viewUrl: 'rtsp://admin:pw@192.168.1.108:554/cam/realmonitor?channel=1&subtype=0',
       viewTranscode: false,
-      detect: { width: null, height: null, fps: 5 },
+      detect: { width: 640, height: 360, fps: 5 },
       zones: [
         {
           id: 7,
@@ -111,8 +115,8 @@ describe('generateFrigateConfig', () => {
     expect(Object.keys(cfg.cameras.cam1.zones)).toEqual(['zone7']);
     expect(cfg.cameras.cam1.zones.zone7.coordinates).toBe('0.1,0.2,0.512,0.2,0.5,0.9');
     expect(cfg.cameras.cam1.objects.track).toEqual(['dog', 'person']);
-    expect(cfg.cameras.cam1.detect).toEqual({ enabled: true, fps: 5 });
-    expect(cfg.cameras.cam2.detect).toEqual({ enabled: true, fps: 5, width: 704, height: 480 });
+    expect(cfg.cameras.cam1.detect).toEqual({ enabled: true, width: 640, height: 360, fps: 5 });
+    expect(cfg.cameras.cam2.detect).toEqual({ enabled: true, width: 704, height: 480, fps: 5 });
     expect(cfg.mqtt.user).toBe('{FRIGATE_MQTT_USER}');
   });
 
@@ -120,5 +124,20 @@ describe('generateFrigateConfig', () => {
     const a = base();
     const b = base({ cameras: [...a.cameras].reverse() });
     expect(generateFrigateConfig(a)).toBe(generateFrigateConfig(b));
+  });
+});
+
+describe('generateFrigateConfig — validation', () => {
+  it('fails with a clear error when a camera has no detect width/height', () => {
+    const input = base();
+    input.cameras[0].detect = { width: null, height: null, fps: 5 };
+    expect(() => generateFrigateConfig(input)).toThrow(FrigateConfigError);
+    try {
+      generateFrigateConfig(input);
+    } catch (e) {
+      expect((e as FrigateConfigError).code).toBe('detect_size_missing');
+      expect((e as FrigateConfigError).cameras).toEqual([{ id: 2, name: 'Caja' }]);
+      expect((e as Error).message).toContain('Caja (cam2)');
+    }
   });
 });

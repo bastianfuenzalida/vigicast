@@ -220,6 +220,8 @@ export interface Rule {
   sound: 'none' | 'chime' | 'beep';
   pauseAds: boolean;
   prewarm: boolean;
+  /** 0 = no limit. */
+  maxShowSeconds: number;
   sources: { cameraId: number; zoneId: number | null }[];
   screenIds: number[];
 }
@@ -269,6 +271,8 @@ export interface SystemStatus {
     reachable: boolean;
     version: string | null;
     dirty: boolean;
+    blockingErrors: number;
+    configModified: boolean;
     apply: { state: string; message?: string; at?: number };
   };
   triggers: TriggerStatus[];

@@ -124,14 +124,31 @@ function StatusTab() {
 function FrigateTab() {
   const { t } = useI18n();
   const cfg = useData<{
-    yaml: string;
+    yaml: string | null;
     warnings: { cameraId: number; error: string }[];
+    errors: { cameraId: number; error: string }[];
     dirty: boolean;
+    drift: { modified: boolean };
+    configVersion: string;
     apply: { state: string; message?: string; at?: number };
   }>('/api/frigate/config');
   const cameras = useData<Camera[]>('/api/cameras');
   const { busy, run } = useAction();
+  const probe = useAction();
   const applying = cfg.data?.apply.state === 'applying';
+  const camName = (id: number) => cameras.data?.find((c) => c.id === id)?.name ?? `#${id}`;
+
+  const probeMissing = async () => {
+    const r = await probe.run(() =>
+      api.post<{ results: { cameraId: number; ok: boolean; error?: string }[] }>(
+        '/api/cameras/probe-missing',
+      ),
+    );
+    if (r) {
+      cfg.reload();
+      cameras.reload();
+    }
+  };
 
   // poll while an apply is running
   useEffect(() => {
@@ -147,8 +164,32 @@ function FrigateTab() {
 
   if (!cfg.data) return <Loading />;
   const st = cfg.data.apply.state;
+  const blocked = cfg.data.errors.length > 0;
+  const modifiedByFrigate =
+    cfg.data.drift.modified || cfg.data.apply.message?.startsWith('config_modified_by_frigate');
   return (
     <div className="space-y-4">
+      {modifiedByFrigate && (
+        <div className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+          <div className="font-semibold">⚠ {t('system.configModified')}</div>
+          <p className="mt-1">{t('system.configModifiedHint', { v: cfg.data.configVersion })}</p>
+        </div>
+      )}
+      {blocked && (
+        <div className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+          <div className="font-semibold">{t('system.blocking')}</div>
+          <ul className="mt-1 list-disc pl-5">
+            {cfg.data.errors.map((e) => (
+              <li key={`${e.cameraId}-${e.error}`}>
+                {camName(e.cameraId)}: {t(`errors.${e.error}`)}
+              </li>
+            ))}
+          </ul>
+          <Button className="mt-3" size="sm" loading={probe.busy} onClick={probeMissing}>
+            {t('system.probeMissing')}
+          </Button>
+        </div>
+      )}
       <div className="card flex flex-wrap items-center gap-4 p-5">
         <div className="flex-1">
           <div className="flex items-center gap-2 font-semibold">
@@ -164,11 +205,11 @@ function FrigateTab() {
             )}
           </div>
           <p className="mt-1 text-xs text-slate-500">{t('system.applyHint')}</p>
-          {cfg.data.apply.message && st !== 'applied' && (
+          {cfg.data.apply.message && st !== 'applied' && !modifiedByFrigate && (
             <p className="mt-1 text-sm text-red-700">{cfg.data.apply.message}</p>
           )}
         </div>
-        <Button variant="primary" loading={busy || applying} onClick={apply}>
+        <Button variant="primary" loading={busy || applying} disabled={blocked} onClick={apply}>
           {t('system.apply')}
         </Button>
       </div>
@@ -190,7 +231,7 @@ function FrigateTab() {
         <h3 className="font-semibold">{t('system.frigateConfig')}</h3>
         <p className="mb-3 text-xs text-slate-500">{t('system.frigateConfigHint')}</p>
         <pre className="max-h-[60vh] overflow-auto rounded-lg bg-slate-900 p-4 text-xs leading-relaxed text-emerald-200">
-          {cfg.data.yaml}
+          {cfg.data.yaml ?? `# ${t('system.blocking')}`}
         </pre>
       </div>
     </div>

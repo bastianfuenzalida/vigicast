@@ -47,6 +47,8 @@ function detectorsBlock(d: FrigateGenInput['detector']): {
   switch (d.type) {
     case 'openvino_cpu':
     case 'openvino_gpu':
+      // Default SSDLite MobileNet v2 model bundled in the Frigate image (/openvino-model).
+      // Verify on the server against the 0.17 docs: see docs/frigate.md.
       return {
         detectors: { ov: { type: 'openvino', device: d.type === 'openvino_gpu' ? 'GPU' : 'CPU' } },
         model: {
@@ -74,8 +76,27 @@ const HWACCEL: Record<string, string | undefined> = {
   rpi: 'preset-rpi-64-h264',
 };
 
+/** Thrown when the data model cannot produce a valid Frigate config. */
+export class FrigateConfigError extends Error {
+  constructor(
+    public readonly code: 'detect_size_missing',
+    public readonly cameras: { id: number; name: string }[],
+  ) {
+    super(
+      `${code}: falta el ancho/alto del stream de detección en: ${cameras
+        .map((c) => `${c.name} (cam${c.id})`)
+        .join(', ')}. Usa «Probar stream» en la cámara para obtenerlo.`,
+    );
+  }
+}
+
+export const missingDetectSize = (cams: FrigateCameraInput[]) =>
+  cams.filter((c) => !c.detect.width || !c.detect.height).map((c) => ({ id: c.id, name: c.name }));
+
 /** Builds a deterministic Frigate config.yml from the VigiCast data model. */
 export function generateFrigateConfig(input: FrigateGenInput): string {
+  const missing = missingDetectSize(input.cameras);
+  if (missing.length) throw new FrigateConfigError('detect_size_missing', missing);
   const { detectors, model } = detectorsBlock(input.detector);
   const streams: Record<string, string[]> = {};
   const cameras: Record<string, unknown> = {};
@@ -115,12 +136,12 @@ export function generateFrigateConfig(input: FrigateGenInput): string {
           },
         ],
       },
+      // width/height are always written: resolution auto-detection changed in Frigate 0.17.
       detect: {
         enabled: true,
+        width: cam.detect.width,
+        height: cam.detect.height,
         fps: cam.detect.fps,
-        ...(cam.detect.width && cam.detect.height
-          ? { width: cam.detect.width, height: cam.detect.height }
-          : {}),
       },
       objects: {
         track: labels,

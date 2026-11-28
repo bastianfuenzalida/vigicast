@@ -177,11 +177,48 @@ export function cameraRoutes(app: FastifyInstance, ctx: AppContext) {
     const b = parse(z.object({ stream: z.enum(['main', 'sub']).default('main') }), req.body ?? {});
     const result = await ctx.cameras.probe(cam, b.stream);
     const video = result.streams.find((s) => s.type === 'video');
+    // Frigate 0.17 needs explicit detect width/height: store the detection stream's resolution.
+    let savedDetectSize = false;
+    if (result.ok && b.stream === cam.detectStream && video?.width && video?.height) {
+      ctx.cameras.saveDetectSize(cam.id, video.width, video.height);
+      savedDetectSize = true;
+      ctx.bus.emit('cameras:changed');
+    }
     return {
       ...result,
       video,
+      savedDetectSize,
       warnings: video && /hevc|h265/i.test(video.codec) ? ['hevc_needs_transcode'] : [],
     };
+  });
+
+  /** Probes the detection stream of every enabled camera that has no detect size yet. */
+  app.post('/api/cameras/probe-missing', { preHandler: requireAdmin }, async (req) => {
+    const pending = ctx.cameras
+      .list()
+      .filter((c) => c.enabled && (!c.detectWidth || !c.detectHeight));
+    const results: {
+      cameraId: number;
+      ok: boolean;
+      width?: number;
+      height?: number;
+      error?: string;
+    }[] = [];
+    for (const cam of pending) {
+      try {
+        const r = await ctx.cameras.probe(cam, cam.detectStream);
+        const v = r.streams.find((s) => s.type === 'video');
+        if (r.ok && v?.width && v?.height) {
+          ctx.cameras.saveDetectSize(cam.id, v.width, v.height);
+          results.push({ cameraId: cam.id, ok: true, width: v.width, height: v.height });
+        } else results.push({ cameraId: cam.id, ok: false, error: r.error ?? 'no_video' });
+      } catch (e) {
+        results.push({ cameraId: cam.id, ok: false, error: (e as Error).message });
+      }
+    }
+    if (results.some((r) => r.ok)) ctx.bus.emit('cameras:changed');
+    audit(ctx.db, req, 'probe_missing', 'camera', null, { count: results.length });
+    return { results };
   });
 
   // ------------------------------------------------------------------ zones

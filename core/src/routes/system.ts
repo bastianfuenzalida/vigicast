@@ -136,6 +136,8 @@ export function systemRoutes(app: FastifyInstance, ctx: AppContext) {
         reachable: !!frigateVersion,
         version: frigateVersion,
         dirty: ctx.frigate.isDirty(),
+        blockingErrors: ctx.frigate.generate().errors.length,
+        configModified: ctx.frigate.configDrift().modified,
         apply: ctx.frigate.applyState(),
         detectors: stats?.detectors ?? null,
       },
@@ -161,13 +163,19 @@ export function systemRoutes(app: FastifyInstance, ctx: AppContext) {
     return {
       yaml: g.yaml,
       warnings: g.warnings,
+      errors: g.errors,
       dirty: ctx.frigate.isDirty(),
+      drift: ctx.frigate.configDrift(),
+      configVersion: ctx.env.FRIGATE_CONFIG_VERSION,
       apply: ctx.frigate.applyState(),
     };
   });
 
   app.post('/api/frigate/apply', { preHandler: requireAdmin }, async (req) => {
-    const { warnings } = ctx.frigate.generate(true);
+    const { warnings, errors } = ctx.frigate.generate(true);
+    if (errors.length) {
+      throw badRequest(errors[0].error, 'The configuration has blocking errors', errors);
+    }
     const r = ctx.frigate.startApply(currentUser(req).id);
     audit(ctx.db, req, 'apply', 'frigate');
     return { ...r, warnings, apply: ctx.frigate.applyState() };

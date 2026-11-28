@@ -131,6 +131,14 @@ export class CameraService {
     return jpeg;
   }
 
+  saveDetectSize(cameraId: number, width: number, height: number) {
+    this.db
+      .update(cameras)
+      .set({ detectWidth: width, detectHeight: height, updatedAt: Date.now() })
+      .where(eq(cameras.id, cameraId))
+      .run();
+  }
+
   probe(cam: CameraRow, stream: StreamKind) {
     const urls = this.resolveUrls(cam);
     return this.ffmpeg.probe(stream === 'main' ? urls.main : urls.sub);

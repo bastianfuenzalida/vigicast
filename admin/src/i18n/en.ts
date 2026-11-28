@@ -87,6 +87,7 @@ const en: Dict = {
     timeout: 'Timed out',
     unexpected_response: 'Unexpected response from the device',
     recorder_and_channel_required: 'Select recorder and channel',
+    detect_size_missing: 'detection width/height missing (use “Probe stream” on the camera)',
   },
   setup: {
     title: 'Initial setup',
@@ -197,7 +198,10 @@ const en: Dict = {
     viewTranscode: 'Transcode to H.264',
     viewTranscodeHint: 'Required if the camera sends H.265 (browsers cannot play it). Uses CPU.',
     detectSize: 'Detection resolution',
-    autoSize: 'Automatic',
+    detectSizeHint:
+      'Required by Frigate 0.17. Filled automatically by “Probe stream” on the detection stream.',
+    detectSizeMissing: 'Missing resolution',
+    detectSizeSaved: 'Detection resolution saved: {w}×{h}',
     detectFps: 'Detection FPS',
     zones: 'Zones',
     editZones: 'Zones',
@@ -328,6 +332,9 @@ const en: Dict = {
     prewarm: 'Pre-load stream (instant appearance)',
     prewarmHint: 'Keeps the video connection open on the screen. Disable on slow devices.',
     summary: '{cams} → {screens}',
+    maxShow: 'Maximum time (s)',
+    maxShowHint:
+      'Cuts the camera even if detection continues (protects against a lost exit message). 0 = no limit.',
     noScreens: 'Pair a screen first.',
     noCameras: 'Add a camera first.',
   },
@@ -383,6 +390,11 @@ const en: Dict = {
     },
     dirty: 'Pending changes',
     upToDate: 'Up to date',
+    blocking: 'The configuration cannot be applied:',
+    probeMissing: 'Detect resolution of the missing cameras',
+    configModified: 'Frigate modified the config: check FRIGATE_CONFIG_VERSION',
+    configModifiedHint:
+      'config.yml on disk no longer matches what VigiCast applied (Frigate migrated the schema at startup). Configured version: {v}. See docs/frigate.md.',
     warnings: 'Skipped cameras',
     detector: 'Detector',
     detectorTypes: {

@@ -82,6 +82,14 @@ export function DashboardPage() {
   return (
     <>
       <PageHeader title={t('dashboard.title')} />
+      {isAdmin && (s.frigate.blockingErrors > 0 || s.frigate.configModified) && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">
+          ⚠ {s.frigate.configModified ? t('system.configModified') : t('system.blocking')}
+          <Link to="/system?tab=frigate">
+            <Button size="sm">{t('nav.system')} → Frigate</Button>
+          </Link>
+        </div>
+      )}
       {isAdmin && s.frigate.dirty && (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           {t('dashboard.pendingChanges')}
