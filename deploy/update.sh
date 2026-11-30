@@ -6,6 +6,8 @@ set -euo pipefail
 
 DEPLOY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$DEPLOY_DIR/.." && pwd)"
+# shellcheck source=env-sync.sh
+. "$DEPLOY_DIR/env-sync.sh"
 
 info() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 fail() { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -26,6 +28,9 @@ info "git pull (actual: $BEFORE)"
 git pull --ff-only || fail "git pull falló (¿historial divergente?). Revisa con: git status && git log --oneline -5"
 AFTER="$(git rev-parse --short HEAD)"
 if [[ "$BEFORE" == "$AFTER" ]]; then info "Sin commits nuevos ($AFTER)"; else info "Actualizado $BEFORE → $AFTER"; git log --oneline "$BEFORE..$AFTER"; fi
+
+info "Variables nuevas de .env.example"
+sync_env "$DEPLOY_DIR/.env" "$REPO_DIR/.env.example"
 
 cd "$DEPLOY_DIR"
 info "docker compose build core"

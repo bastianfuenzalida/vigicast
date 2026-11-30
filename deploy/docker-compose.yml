@@ -40,6 +40,7 @@ services:
       FRIGATE_CONFIG_VERSION: ${FRIGATE_CONFIG_VERSION:-0.17-0}
       COOKIE_SECURE: ${COOKIE_SECURE:-auto}
       ANNOTATED_MAX_PER_CAMERA: ${ANNOTATED_MAX_PER_CAMERA:-4}
+      GO2RTC_WS_URL: ${GO2RTC_WS_URL:-}
     volumes:
       - ./data:/data
       - ./frigate/config:/frigate-config

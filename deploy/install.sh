@@ -5,6 +5,8 @@ set -euo pipefail
 DEPLOY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$DEPLOY_DIR/.." && pwd)"
 ENV_FILE="$DEPLOY_DIR/.env"
+# shellcheck source=env-sync.sh
+. "$DEPLOY_DIR/env-sync.sh"
 
 c_info() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 c_warn() { printf '\033[1;33m!!\033[0m %s\n' "$*"; }
@@ -54,6 +56,7 @@ ask() { # ask VAR "Pregunta" default
 
 if [[ -f "$ENV_FILE" ]]; then
   c_info "Usando configuración existente en $ENV_FILE"
+  sync_env "$ENV_FILE" "$REPO_DIR/.env.example"
 else
   c_info "Configuración inicial"
   ask HTTP_PORT "Puerto HTTP" "80"
