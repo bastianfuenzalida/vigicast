@@ -85,7 +85,7 @@ body::-webkit-scrollbar {
   overflow: hidden;
 }
 
-#cams .tile img,
+#cams .tile canvas,
 #cams .tile video {
   width: 100%;
   height: 100%;

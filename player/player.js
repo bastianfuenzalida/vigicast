@@ -359,17 +359,7 @@
         url: cam.annotatedUrl || '/live-annotated/' + cam.id,
         token: getToken(),
         onFallback: function (reason) {
-          annotatedFallback[cam.id] = { at: Date.now(), reason: reason };
-          heartbeat.last = 0; // report it in the next heartbeat tick
-          // re-render the current display: this camera now uses the MSE view
-          if (
-            state.showing &&
-            state.showing.cameras.some(function (c) {
-              return c.id === cam.id;
-            })
-          ) {
-            showCamera(state.showing);
-          }
+          requestFallback(cam, reason);
         },
       });
       annotated[cam.id] = a;
@@ -385,6 +375,45 @@
     delete annotated[id];
   }
 
+  var pendingFallback = {}; // cameraId -> { at, reason }: waiting for the MSE stream to play
+
+  function isShowing(id) {
+    return (
+      !!state.showing &&
+      state.showing.cameras.some(function (c) {
+        return c.id === id;
+      })
+    );
+  }
+
+  /**
+   * Annotated view failed 3 times. Only switch to "live" once that MSE stream is actually
+   * playing; until then keep the last annotated frame on screen and keep retrying it.
+   */
+  function requestFallback(cam, reason) {
+    var live = ensureStream(cam);
+    live.start();
+    if (live.state === 'playing') return commitFallback(cam.id, reason);
+    pendingFallback[cam.id] = { at: Date.now(), reason: reason };
+    heartbeat.last = 0;
+    var a = annotated[cam.id];
+    if (a && isShowing(cam.id)) {
+      a.failures = 0;
+      a.start();
+    }
+  }
+
+  function commitFallback(id, reason) {
+    delete pendingFallback[id];
+    annotatedFallback[id] = { at: Date.now(), reason: reason };
+    heartbeat.last = 0; // report it in the next heartbeat tick
+    if (isShowing(Number(id))) showCamera(state.showing); // re-render with the MSE view
+  }
+
+  function onLiveState(id, st) {
+    if (st === 'playing' && pendingFallback[id]) commitFallback(id, pendingFallback[id].reason);
+  }
+
   function ensureStream(cam) {
     var s = streams[cam.id];
     if (!s) {
@@ -393,6 +422,9 @@
         name: cam.name,
         liveUrl: cam.liveUrl || '/live/' + cam.id,
         token: getToken(),
+        onState: function (st) {
+          onLiveState(cam.id, st);
+        },
       });
       streams[cam.id] = s;
       camsEl.appendChild(s.tile);
@@ -518,6 +550,7 @@
     // close non-prewarmed streams once the fade is over
     setTimeout(function () {
       if (state.showing) return;
+      pendingFallback = {};
       if (prev)
         prev.cameras.forEach(function (c) {
           var s = streams[c.id];
@@ -707,7 +740,14 @@
           })
         : [],
       streams: Object.keys(streams).map(function (id) {
-        return { id: Number(id), state: streams[id].state };
+        var x = streams[id];
+        return {
+          id: Number(id),
+          state: x.state,
+          phase: x.phase,
+          lastError: x.lastError,
+          retries: x.retries,
+        };
       }),
       annotated: Object.keys(annotated).map(function (id) {
         var a = annotated[id];
@@ -715,11 +755,14 @@
           id: Number(id),
           state: a.state,
           frames: a.frames,
+          drawn: a.drawn,
           dropped: a.dropped,
-          urlsAlive: a.urlsAlive,
+          fps: a.fps(),
           failures: a.failures,
+          lastError: a.lastError,
         };
       }),
+      annotatedFallbackPending: Object.keys(pendingFallback).map(Number),
       // cameras whose annotated view failed 3 times and fell back to the MSE live view
       annotatedFallback: Object.keys(annotatedFallback).map(function (id) {
         return {
@@ -803,11 +846,11 @@
                 .join(', ')
             : '—'),
         'Streams: ' +
-          Object.keys(streams)
+          (Object.keys(streams)
             .map(function (id) {
-              return id + ':' + streams[id].state;
+              return id + ':' + streams[id].describe() + (streams[id].prewarm ? ' (prewarm)' : '');
             })
-            .join(' '),
+            .join('  ') || '—'),
         'MJPEG: ' +
           (Object.keys(annotated)
             .map(function (id) {
@@ -817,14 +860,21 @@
                 ':' +
                 x.state +
                 ' ' +
+                x.fps() +
+                ' fps (5 s) · ' +
+                x.drawn +
+                '/' +
                 x.frames +
-                'f (' +
+                ' dibujados/recibidos · ' +
                 x.dropped +
-                ' desc.) urls=' +
-                x.urlsAlive
+                ' desc.' +
+                (x.lastError && x.state !== 'playing' ? ' err="' + x.lastError + '"' : '')
               );
             })
             .join('  ') || '—') +
+          (Object.keys(pendingFallback).length
+            ? '  esperando vivo para fallback: ' + Object.keys(pendingFallback).join(',')
+            : '') +
           (Object.keys(annotatedFallback).length
             ? '  fallback→live: ' + Object.keys(annotatedFallback).join(',')
             : ''),

@@ -41,6 +41,11 @@
     this.ms = null;
     this.sb = null;
     this.timer = null;
+    this.mseTimer = null;
+    this.phase = 'idle'; // mediasource → ws → mse → data
+    this.lastError = null;
+    this.retries = 0; // total reconnects
+    this.nextRetryAt = 0;
 
     var tile = document.createElement('div');
     tile.className = 'tile';
@@ -88,6 +93,8 @@
   LiveStream.prototype.stop = function () {
     this.wanted = false;
     clearTimeout(this.timer);
+    clearTimeout(this.mseTimer);
+    this.nextRetryAt = 0;
     this.teardown();
     this.setState('idle');
   };
@@ -126,16 +133,37 @@
     }
   };
 
-  LiveStream.prototype.scheduleReconnect = function () {
+  /**
+   * Records the real cause (shown in ?debug=1 and the heartbeat) and retries with exponential
+   * backoff + jitter: 1, 2, 4, 8, 16, 30 s…
+   */
+  LiveStream.prototype.scheduleReconnect = function (reason) {
     var self = this;
+    clearTimeout(this.mseTimer);
     this.teardown();
+    if (reason) this.lastError = String(reason).slice(0, 120);
     if (!this.wanted) return;
-    this.setState('error');
-    var delay = Math.min(15000, 1000 * Math.pow(2, this.retry++));
+    this.setState('error'); // the TV only shows ⚠; the cause is in ?debug=1 and the heartbeat
+    var base = Math.min(30000, 1000 * Math.pow(2, this.retry++));
+    var delay = Math.round(base * (0.8 + Math.random() * 0.4));
+    this.retries++;
+    this.nextRetryAt = Date.now() + delay;
     clearTimeout(this.timer);
     this.timer = setTimeout(function () {
+      self.nextRetryAt = 0;
       if (self.wanted) self.connect();
     }, delay);
+  };
+
+  /** One-line diagnostic for ?debug=1. */
+  LiveStream.prototype.describe = function () {
+    var d = this.state;
+    if (this.state === 'connecting') d += '[' + this.phase + ']';
+    if (this.lastError && this.state !== 'playing') d += ' err="' + this.lastError + '"';
+    if (this.retries) d += ' retries=' + this.retries;
+    if (this.nextRetryAt)
+      d += ' next=' + Math.max(0, Math.round((this.nextRetryAt - Date.now()) / 1000)) + 's';
+    return d;
   };
 
   LiveStream.prototype.connect = function () {
@@ -145,20 +173,30 @@
       this.setState('error', 'MSE no soportado');
       return;
     }
+    this.phase = 'mediasource';
     this.setState('connecting');
     this.lastDataAt = Date.now();
     var ms = new MediaSource();
     this.ms = ms;
+    var msUrl = URL.createObjectURL(ms);
     ms.addEventListener(
       'sourceopen',
       function () {
+        URL.revokeObjectURL(msUrl); // attached: the URL is no longer needed
         if (self.ms !== ms) return;
+        self.phase = 'ws';
         var q = self.opts.token ? '?token=' + encodeURIComponent(self.opts.token) : '';
         var ws = new WebSocket(wsUrl(self.opts.liveUrl + q));
         ws.binaryType = 'arraybuffer';
         self.ws = ws;
         ws.onopen = function () {
+          self.phase = 'mse';
           ws.send(JSON.stringify({ type: 'mse', value: supportedCodecs() }));
+          // go2rtc answers {type:"mse"} quickly once the camera stream is up
+          clearTimeout(self.mseTimer);
+          self.mseTimer = setTimeout(function () {
+            if (self.ws === ws && !self.sb) self.scheduleReconnect('no_mse_reply_10s');
+          }, 10000);
         };
         ws.onmessage = function (ev) {
           self.lastDataAt = Date.now();
@@ -168,13 +206,16 @@
         ws.onerror = function () {
           /* onclose follows */
         };
-        ws.onclose = function () {
-          if (self.ws === ws) self.scheduleReconnect();
+        ws.onclose = function (ev) {
+          // core forwards the upstream cause in the close reason (e.g. "upstream_error ECONNREFUSED")
+          if (self.ws === ws) {
+            self.scheduleReconnect('ws_closed ' + ev.code + (ev.reason ? ' ' + ev.reason : ''));
+          }
         };
       },
       { once: true },
     );
-    this.video.src = URL.createObjectURL(ms);
+    this.video.src = msUrl;
   };
 
   LiveStream.prototype.onText = function (text) {
@@ -193,13 +234,14 @@
           self.onUpdateEnd();
         });
         this.sb = sb;
+        this.phase = 'data';
+        clearTimeout(this.mseTimer);
       } catch (e) {
-        this.setState('error', 'codec');
-        this.scheduleReconnect();
+        this.scheduleReconnect('codec_unsupported ' + msg.value);
       }
     } else if (msg.type === 'error') {
-      this.setState('error', String(msg.value || 'error').slice(0, 80));
-      this.scheduleReconnect();
+      // go2rtc error text (e.g. codecs not matched / camera unreachable): keep it visible
+      this.scheduleReconnect('go2rtc: ' + String(msg.value || 'error'));
     }
   };
 
@@ -226,7 +268,7 @@
       sb.appendBuffer(buf);
     } catch (e) {
       // QuotaExceeded or decode error: start over.
-      this.scheduleReconnect();
+      this.scheduleReconnect('append_failed ' + (e && e.name));
     }
   };
 
@@ -270,7 +312,9 @@
       (this.state === 'playing' || this.state === 'connecting') &&
       Date.now() - this.lastDataAt > 10000
     ) {
-      this.scheduleReconnect();
+      this.scheduleReconnect(
+        this.state === 'playing' ? 'stalled_10s' : 'no_data_10s (' + this.phase + ')',
+      );
     }
   };
 
@@ -279,6 +323,7 @@
   var STALL_MS = 10000;
   var MAX_FAILURES = 3;
   var MAX_BUFFER = 8 * 1024 * 1024;
+  var FPS_WINDOW_MS = 5000;
 
   function indexOfMarker(buf, a, b, from) {
     for (var i = from || 0; i < buf.length - 1; i++) if (buf[i] === a && buf[i + 1] === b) return i;
@@ -287,9 +332,12 @@
 
   /**
    * Frigate debug MJPEG (bounding boxes) proxied by core at /live-annotated/{id}.
-   * Read with fetch() and split into JPEG frames (SOI FFD8 … EOI FFD9) so that every frame is
-   * observable: if none arrives in 10 s the stream is reopened; after 3 failures onFallback()
-   * lets the player switch to the MSE "live" view. Never pre-warmed (costs Frigate CPU).
+   * Read with fetch() and split into JPEG frames (SOI FFD8 … EOI FFD9). Each frame is decoded
+   * off the main thread with createImageBitmap() and drawn on a <canvas> only once decoded, so
+   * the previous frame stays on screen meanwhile (no flicker, no object URLs). If a frame
+   * arrives while the previous one is still decoding it is dropped.
+   * Watchdog: no frame in 10 s → reopen; after 3 consecutive failures → onFallback(reason).
+   * Never pre-warmed (costs Frigate CPU).
    * @param {object} opts { cameraId, name, url, token, onState(state), onFallback(reason) }
    */
   function AnnotatedStream(opts) {
@@ -298,66 +346,42 @@
     this.wanted = false;
     this.failures = 0;
     this.lastFrameAt = 0;
+    this.lastError = null;
     this.frames = 0; // frames received
+    this.drawn = 0; // frames drawn
     this.dropped = 0; // frames skipped because the previous one was still decoding
-    this.urlsAlive = 0; // object URLs not yet revoked (should stay ≤ 2)
+    this.decodeErrors = 0;
+    this.drawTimes = []; // timestamps of drawn frames (last FPS_WINDOW_MS)
+    this.decoding = false;
+    this.gen = 0; // bumped on stop: late decodes from a closed stream are discarded
     this.ctrl = null;
     this.reader = null;
     this.retryTimer = null;
-    this.shownUrl = null; // object URL currently displayed
-    this.pendingUrl = null; // object URL being decoded by the <img>
 
     var tile = document.createElement('div');
     tile.className = 'tile annotated';
     tile.dataset.camera = String(opts.cameraId);
-    var img = document.createElement('img');
-    img.alt = '';
-    img.decoding = 'async';
+    var canvas = document.createElement('canvas');
+    canvas.width = 0;
+    canvas.height = 0;
     var label = document.createElement('div');
     label.className = 'label';
     label.textContent = opts.name || '';
     var st = document.createElement('div');
     st.className = 'live-state';
-    tile.appendChild(img);
+    tile.appendChild(canvas);
     tile.appendChild(label);
     tile.appendChild(st);
     this.tile = tile;
-    this.img = img;
+    this.canvas = canvas;
+    this.ctx2d = canvas.getContext('2d', { alpha: false });
     this.stateEl = st;
 
     var self = this;
-    // A frame is decoded: the previously shown one can be freed.
-    img.onload = function () {
-      if (!self.pendingUrl) return;
-      self.revoke(self.shownUrl);
-      self.shownUrl = self.pendingUrl;
-      self.pendingUrl = null;
-    };
-    // Corrupt frame: free it and keep showing the previous one.
-    img.onerror = function () {
-      if (!self.pendingUrl) return;
-      self.revoke(self.pendingUrl);
-      self.pendingUrl = null;
-    };
     this.watchdog = setInterval(function () {
       if (self.wanted && self.ctrl && Date.now() - self.lastFrameAt > STALL_MS) self.fail('stall');
     }, 2000);
   }
-
-  AnnotatedStream.prototype.revoke = function (url) {
-    if (!url) return;
-    URL.revokeObjectURL(url);
-    this.urlsAlive--;
-  };
-
-  /** Frees every object URL and blanks the image (on stop / hide / destroy). */
-  AnnotatedStream.prototype.releaseFrames = function () {
-    this.img.removeAttribute('src');
-    this.revoke(this.pendingUrl);
-    this.revoke(this.shownUrl);
-    this.pendingUrl = null;
-    this.shownUrl = null;
-  };
 
   AnnotatedStream.prototype.setState = function (s, text) {
     this.state = s;
@@ -369,6 +393,13 @@
   AnnotatedStream.prototype.setName = function (name) {
     this.opts.name = name;
     this.tile.querySelector('.label').textContent = name || '';
+  };
+
+  /** Drawn frames per second over the last 5 s. */
+  AnnotatedStream.prototype.fps = function () {
+    var cutoff = Date.now() - FPS_WINDOW_MS;
+    while (this.drawTimes.length && this.drawTimes[0] < cutoff) this.drawTimes.shift();
+    return Math.round((this.drawTimes.length / (FPS_WINDOW_MS / 1000)) * 10) / 10;
   };
 
   AnnotatedStream.prototype.start = function () {
@@ -398,12 +429,21 @@
     }
   };
 
+  /** Clears the canvas and frees its backing store. */
+  AnnotatedStream.prototype.clearCanvas = function () {
+    this.gen++;
+    this.decoding = false;
+    this.canvas.width = 0;
+    this.canvas.height = 0;
+    this.drawTimes = [];
+  };
+
   AnnotatedStream.prototype.stop = function () {
     this.wanted = false;
     clearTimeout(this.retryTimer);
     this.retryTimer = null;
     this.abort();
-    this.releaseFrames();
+    this.clearCanvas();
     this.setState('idle');
   };
 
@@ -418,45 +458,64 @@
     if (!this.wanted) return;
     this.failures++;
     this.lastError = reason;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = null;
     if (this.failures >= MAX_FAILURES) {
-      this.stop();
+      // keep the last frame on the canvas: the player decides when to switch views
+      this.wanted = false;
       this.setState('error', reason);
       if (this.opts.onFallback) this.opts.onFallback(reason);
       return;
     }
     this.setState('error');
     var self = this;
-    clearTimeout(this.retryTimer);
     this.retryTimer = setTimeout(function () {
       self.retryTimer = null;
       if (self.wanted) self.connect();
     }, 1000);
   };
 
-  /**
-   * At most two object URLs are alive: the one shown and the one decoding. If a frame arrives
-   * while the previous is still decoding (slow device), it is dropped instead of queued.
-   */
   AnnotatedStream.prototype.showFrame = function (bytes) {
+    var self = this;
     this.lastFrameAt = Date.now();
     this.frames++;
-    if (this.pendingUrl) {
-      this.dropped++;
-    } else {
-      this.pendingUrl = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
-      this.urlsAlive++;
-      this.img.src = this.pendingUrl;
-    }
     if (this.state !== 'playing') {
       this.failures = 0;
       this.setState('playing');
     }
+    if (this.decoding) {
+      this.dropped++;
+      return;
+    }
+    this.decoding = true;
+    var gen = this.gen;
+    createImageBitmap(new Blob([bytes], { type: 'image/jpeg' })).then(
+      function (bmp) {
+        if (gen !== self.gen) {
+          bmp.close();
+          return; // stream closed while decoding
+        }
+        self.decoding = false;
+        if (self.canvas.width !== bmp.width || self.canvas.height !== bmp.height) {
+          self.canvas.width = bmp.width; // internal resolution = frame resolution
+          self.canvas.height = bmp.height;
+        }
+        self.ctx2d.drawImage(bmp, 0, 0);
+        bmp.close();
+        self.drawn++;
+        self.drawTimes.push(Date.now());
+      },
+      function () {
+        if (gen === self.gen) self.decoding = false;
+        self.decodeErrors++; // corrupt frame: the previous one stays on screen
+      },
+    );
   };
 
   AnnotatedStream.prototype.connect = function () {
     var self = this;
     this.abort();
-    if (!window.fetch || !window.ReadableStream) {
+    if (!window.fetch || !window.ReadableStream || !window.createImageBitmap) {
       this.failures = MAX_FAILURES - 1;
       this.fail('unsupported');
       return;
@@ -469,7 +528,7 @@
     fetch(this.opts.url + q, { signal: ctrl.signal, credentials: 'same-origin', cache: 'no-store' })
       .then(function (res) {
         if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
-        if (self.ctrl !== ctrl) return res.body && res.body.cancel();
+        if (self.ctrl !== ctrl) return res.body.cancel();
         var reader = res.body.getReader();
         self.reader = reader;
         var buf = new Uint8Array(0);
