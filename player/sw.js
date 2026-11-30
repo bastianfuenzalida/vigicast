@@ -1,9 +1,9 @@
 /* VigiCast player Service Worker: offline shell + media cache with HTTP Range support. */
 'use strict';
 
-var SHELL_CACHE = 'vc-shell-v1';
+var SHELL_CACHE = 'vc-shell-v2';
 var MEDIA_CACHE = 'vc-media-v1';
-var SHELL = ['./', './index.html', './player.js', './live.js', './player.css'];
+var SHELL = ['./', './index.html', './player.js', './live.js', './layout.js', './player.css'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(

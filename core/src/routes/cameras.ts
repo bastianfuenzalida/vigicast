@@ -197,12 +197,19 @@ export function cameraRoutes(app: FastifyInstance, ctx: AppContext) {
     if (result.ok && b.stream === cam.detectStream && video?.width && video?.height) {
       ctx.cameras.saveDetectSize(cam.id, video.width, video.height);
       savedDetectSize = true;
-      ctx.bus.emit('cameras:changed');
     }
+    // the view stream resolution feeds fit "adapt" (live mode) on the TV
+    let savedViewSize = false;
+    if (result.ok && b.stream === cam.viewStream && video?.width && video?.height) {
+      ctx.cameras.saveViewSize(cam.id, video.width, video.height);
+      savedViewSize = true;
+    }
+    if (savedDetectSize || savedViewSize) ctx.bus.emit('cameras:changed');
     return {
       ...result,
       video,
       savedDetectSize,
+      savedViewSize,
       warnings: video && /hevc|h265/i.test(video.codec) ? ['hevc_needs_transcode'] : [],
     };
   });
@@ -225,6 +232,8 @@ export function cameraRoutes(app: FastifyInstance, ctx: AppContext) {
         const v = r.streams.find((s) => s.type === 'video');
         if (r.ok && v?.width && v?.height) {
           ctx.cameras.saveDetectSize(cam.id, v.width, v.height);
+          if (cam.viewStream === cam.detectStream)
+            ctx.cameras.saveViewSize(cam.id, v.width, v.height);
           results.push({ cameraId: cam.id, ok: true, width: v.width, height: v.height });
         } else results.push({ cameraId: cam.id, ok: false, error: r.error ?? 'no_video' });
       } catch (e) {

@@ -499,6 +499,7 @@
         if (self.canvas.width !== bmp.width || self.canvas.height !== bmp.height) {
           self.canvas.width = bmp.width; // internal resolution = frame resolution
           self.canvas.height = bmp.height;
+          if (self.opts.onFrameSize) self.opts.onFrameSize(bmp.width, bmp.height);
         }
         self.ctx2d.drawImage(bmp, 0, 0);
         bmp.close();

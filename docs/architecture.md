@@ -129,3 +129,27 @@ player ──fetch──► core GET /live-annotated/{id} ──► frigate:5000
   `annotated_fps` > `detect_fps` **y al menos una regla habilitada usa `viewMode = "annotated"`
   con esa cámara**, el generador sube `detect.fps` (máx. 10) y Sistema → Frigate lo avisa como
   ajuste automático (más CPU). Sin esa regla, `detect.fps` no se toca.
+
+## Ajuste de imagen de cámara (`rules.fit_mode`)
+
+`cover` (default: llena el marco recortando bordes) · `contain` (imagen completa con barras) ·
+`fill` (estira) · `adapt` (solo PiP: el marco toma la proporción real de la cámara; el tamaño
+configurado se aplica al lado mayor y se mantiene la esquina; fuera de PiP se muestra como
+`contain`).
+
+Toda la geometría vive en **`player/layout.js`**, que comparten el player, la vista previa del panel
+(`admin/src/layout.ts`) y los tests de core (`core/test/layout.test.ts`):
+
+- `objectFit(fit, isPip)`: valor CSS `object-fit` para `<video>` (En vivo) y `<canvas>` (Con detección).
+- `contentRect(fit, frameW, frameH, srcW, srcH, isPip)`: dónde queda la imagen dentro del marco
+  (en `cover`, `x`/`y` negativos = parte recortada) y la escala `sx`/`sy`.
+- `mapBox(box, rect, frameW, frameH)`: lleva una caja en píxeles de la fuente a coordenadas del marco
+  con **la misma** escala y offset, recortada al marco. El futuro overlay `live_ai` debe dibujar sus
+  cajas con esto para que no se desfasen en `cover`/`fill`.
+- `pipFrame(pos, size%, screenW, screenH, fit, srcW, srcH)`: posición y tamaño del PiP.
+
+Para `adapt`, el player usa primero la resolución real (`video.videoWidth/videoHeight` en vivo, tamaño
+del cuadro decodificado en «Con detección») y, antes del primer cuadro, la guardada en la cámara
+(`show_camera.cameras[].viewSize` / `detectSize`; «Probar stream» guarda la del stream de vista y la del
+de detección). Se recalcula en `loadedmetadata`/`resize` del video, al cambiar el tamaño del cuadro y
+al redimensionar la ventana.

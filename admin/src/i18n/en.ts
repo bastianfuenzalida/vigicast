@@ -350,6 +350,22 @@ const en: Dict = {
     prewarm: 'Pre-load stream (instant appearance)',
     prewarmHint: 'Keeps the video connection open on the screen. Disable on slow devices.',
     summary: '{cams} → {screens}',
+    fit: 'Image fit',
+    fits: {
+      cover: 'Fill the frame (crops edges)',
+      contain: 'Whole image (with bars)',
+      fill: 'Stretch (distorts)',
+      adapt: 'Fit the frame to the camera (PiP only)',
+    },
+    fitHints: {
+      cover: 'No bars: edges that do not fit are cropped. Detection boxes stay aligned.',
+      contain: 'The whole image is shown; black bars appear if the aspect differs.',
+      fill: 'Fills the frame by stretching; distorts if the aspect differs.',
+      adapt:
+        'The PiP takes the camera’s real aspect: no bars or crop. The size applies to the longer side.',
+    },
+    adaptPipOnly: 'Outside PiP, “Fit the frame” is shown as “Whole image”.',
+    fitPreviewDefault: 'Preview with 704×480 (use “Probe stream” for the real resolution)',
     viewMode: 'View on the TV',
     viewModes: { live: 'Live (smooth)', annotated: 'With detection (boxes)' },
     viewModeHint:

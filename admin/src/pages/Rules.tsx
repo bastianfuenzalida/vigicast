@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, type Camera, type Rule, type Screen, type Zone } from '../api';
+import { FitPreview } from '../components/FitPreview';
 import { ScheduleEditor } from '../components/ScheduleEditor';
 import { useI18n } from '../i18n';
 import {
@@ -46,6 +47,7 @@ export function RulesPage() {
     prewarm: true,
     maxShowSeconds: 300,
     viewMode: 'live',
+    fitMode: 'cover',
     sources: cameras.data?.[0] ? [{ cameraId: cameras.data[0].id, zoneId: null }] : [],
     screenIds: screens.data?.map((s) => s.id) ?? [],
   });
@@ -190,6 +192,17 @@ function RuleForm({
     );
     if (r) onSaved();
   };
+
+  const previewCam = cameras.find((c) => c.id === f.sources[0]?.cameraId);
+  const camSize = (w?: number | null, h?: number | null) => (w && h ? { w, h } : null);
+  const known =
+    previewCam &&
+    (f.viewMode === 'annotated'
+      ? camSize(previewCam.detectWidth, previewCam.detectHeight)
+      : (camSize(previewCam.viewWidth, previewCam.viewHeight) ??
+        camSize(previewCam.detectWidth, previewCam.detectHeight)));
+  const previewSize = known ? { ...known, known: true } : { w: 704, h: 480, known: false };
+  const previewCamName = previewCam?.name ?? '';
 
   const valid = f.name.trim() && f.sources.length > 0 && f.screenIds.length > 0;
 
@@ -367,7 +380,37 @@ function RuleForm({
           </select>
         </Field>
 
-        {f.mode === 'pip' && <PipPreview position={f.pipPosition} size={f.pipSize} />}
+        <div className="grid items-start gap-4 sm:grid-cols-[1fr_auto]">
+          <Field label={t('rules.fit')} hint={t(`rules.fitHints.${f.fitMode}`)}>
+            <select
+              className="input"
+              value={f.fitMode}
+              onChange={(e) => set('fitMode', e.target.value as Form['fitMode'])}
+            >
+              {(['cover', 'contain', 'fill', 'adapt'] as const).map((m) => (
+                <option key={m} value={m}>
+                  {t(`rules.fits.${m}`)}
+                </option>
+              ))}
+            </select>
+            {f.fitMode === 'adapt' && f.mode !== 'pip' && (
+              <span className="mt-1 block text-xs text-amber-700">{t('rules.adaptPipOnly')}</span>
+            )}
+          </Field>
+          <div>
+            <FitPreview
+              mode={f.mode}
+              pipPosition={f.pipPosition}
+              pipSize={f.pipSize}
+              fit={f.fitMode}
+              camW={previewSize.w}
+              camH={previewSize.h}
+            />
+            <div className="mt-1 text-[11px] text-slate-500">
+              {previewSize.known ? previewCamName : t('rules.fitPreviewDefault')}
+            </div>
+          </div>
+        </div>
 
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label={t('rules.dwell')} hint={t('rules.dwellHint')}>
@@ -459,26 +502,5 @@ function RuleForm({
         </div>
       </div>
     </Modal>
-  );
-}
-
-function PipPreview({ position, size }: { position: string; size: number }) {
-  const pos: Record<string, string> = {
-    tl: 'top-[6%] left-[3%]',
-    tr: 'top-[6%] right-[3%]',
-    bl: 'bottom-[14%] left-[3%]',
-    br: 'bottom-[14%] right-[3%]',
-  };
-  return (
-    <div className="relative mx-auto aspect-video w-full max-w-sm overflow-hidden rounded-lg bg-gradient-to-br from-amber-200 to-rose-300">
-      <div className="absolute inset-0 flex items-center justify-center text-xs font-semibold text-rose-900/50">
-        AD
-      </div>
-      <div
-        className={`absolute aspect-video rounded border-2 border-brand bg-slate-800 ${pos[position]}`}
-        style={{ width: `${size}%` }}
-      />
-      <div className="absolute inset-x-0 bottom-0 h-[10%] border-t-2 border-brand-accent bg-brand" />
-    </div>
   );
 }

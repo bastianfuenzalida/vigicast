@@ -124,6 +124,8 @@ export interface Camera {
   detectStream: 'main' | 'sub';
   viewStream: 'main' | 'sub';
   viewTranscode: boolean;
+  viewWidth: number | null;
+  viewHeight: number | null;
   detectWidth: number | null;
   detectHeight: number | null;
   detectFps: number;
@@ -229,6 +231,7 @@ export interface Rule {
   /** 0 = no limit. */
   maxShowSeconds: number;
   viewMode: 'live' | 'annotated';
+  fitMode: 'contain' | 'cover' | 'fill' | 'adapt';
   sources: { cameraId: number; zoneId: number | null }[];
   screenIds: number[];
 }

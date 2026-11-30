@@ -25,6 +25,7 @@ const ruleBody = z.object({
   /** 0 = no limit. */
   maxShowSeconds: z.number().int().min(0).max(86_400).default(300),
   viewMode: z.enum(['live', 'annotated']).default('live'),
+  fitMode: z.enum(['contain', 'cover', 'fill', 'adapt']).default('cover'),
   sources: z
     .array(
       z.object({ cameraId: z.number().int(), zoneId: z.number().int().nullable().default(null) }),

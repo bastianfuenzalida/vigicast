@@ -43,6 +43,7 @@ export type ScreenCommand =
       cameraId: number;
       mode?: 'full' | 'pip';
       viewMode?: 'live' | 'annotated';
+      fitMode?: 'contain' | 'cover' | 'fill' | 'adapt';
       durationSeconds?: number;
     };
 
@@ -316,6 +317,7 @@ export class PlayerHub {
           sound: 'none',
           pauseAds: false,
           viewMode: cmd.viewMode ?? 'live',
+          fitMode: cmd.fitMode ?? 'cover',
         });
         const rt = this.runtime.get(screenId) ?? { online: false };
         rt.showing = { cameraIds: [cmd.cameraId], ruleId: null };

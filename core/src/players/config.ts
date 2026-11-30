@@ -125,14 +125,23 @@ export function renderBanner(
 export function buildShowCommand(db: DB, settings: AppSettings, display: ScreenDisplay) {
   const cams = display.cameraIds.length
     ? db
-        .select({ id: cameras.id, name: cameras.name })
+        .select({
+          id: cameras.id,
+          name: cameras.name,
+          viewWidth: cameras.viewWidth,
+          viewHeight: cameras.viewHeight,
+          detectWidth: cameras.detectWidth,
+          detectHeight: cameras.detectHeight,
+        })
         .from(cameras)
         .where(inArray(cameras.id, display.cameraIds))
         .all()
     : [];
+  type Cam = (typeof cams)[number];
   const ordered = display.cameraIds
     .map((id) => cams.find((c) => c.id === id))
-    .filter((c): c is { id: number; name: string } => !!c);
+    .filter((c): c is Cam => !!c);
+  const size = (w: number | null, h: number | null) => (w && h ? { w, h } : null);
   return {
     type: 'show_camera' as const,
     ruleId: display.ruleId,
@@ -143,6 +152,11 @@ export function buildShowCommand(db: DB, settings: AppSettings, display: ScreenD
       id: c.id,
       name: c.name,
       viewMode: display.viewMode,
+      // fit (contain | cover | fill | adapt) + known resolutions for "adapt" before the first
+      // frame: live uses the view stream (falls back to detect), annotated the detect stream.
+      fit: display.fitMode,
+      viewSize: size(c.viewWidth, c.viewHeight) ?? size(c.detectWidth, c.detectHeight),
+      detectSize: size(c.detectWidth, c.detectHeight),
       liveUrl: `/live/${c.id}`,
       annotatedUrl: `/live-annotated/${c.id}`,
     })),

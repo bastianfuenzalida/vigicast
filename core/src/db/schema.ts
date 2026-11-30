@@ -28,6 +28,8 @@ export type Role = 'admin' | 'operator';
 export type RuleMode = 'full' | 'pip' | 'split';
 export type PipPosition = 'tl' | 'tr' | 'bl' | 'br';
 export type ViewMode = 'live' | 'annotated';
+/** Camera image fit on the TV (see player/layout.js). adapt = PiP frame takes the camera aspect. */
+export type FitMode = 'contain' | 'cover' | 'fill' | 'adapt';
 
 /** COCO labels selectable in the panel (person, car, motorcycle, bicycle, truck, bus, dog, cat, bird). */
 export const TRACKABLE_LABELS = [
@@ -143,6 +145,9 @@ export const cameras = sqliteTable('cameras', {
   viewStream: text('view_stream').$type<StreamKind>().notNull().default('sub'),
   /** Transcode the view stream to H.264 (needed for H.265 cameras in browsers). */
   viewTranscode: integer('view_transcode', { mode: 'boolean' }).notNull().default(false),
+  /** Resolution of the VIEW stream (from "Probe stream"); used by fit "adapt" in live mode. */
+  viewWidth: integer('view_width'),
+  viewHeight: integer('view_height'),
   detectWidth: integer('detect_width'),
   detectHeight: integer('detect_height'),
   detectFps: integer('detect_fps').notNull().default(5),
@@ -302,6 +307,8 @@ export const rules = sqliteTable('rules', {
   maxShowSeconds: integer('max_show_seconds').notNull().default(300),
   /** live = MSE via go2rtc (smooth); annotated = Frigate debug MJPEG with bounding boxes. */
   viewMode: text('view_mode').$type<ViewMode>().notNull().default('live'),
+  /** How each camera image fits its frame on the TV. */
+  fitMode: text('fit_mode').$type<FitMode>().notNull().default('cover'),
   createdAt: integer('created_at').notNull().$defaultFn(now),
   updatedAt: integer('updated_at').notNull().$defaultFn(now),
 });

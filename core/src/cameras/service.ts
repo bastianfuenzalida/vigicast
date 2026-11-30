@@ -156,6 +156,14 @@ export class CameraService {
     return new Set(rows.map((r) => r.cameraId));
   }
 
+  saveViewSize(cameraId: number, width: number, height: number) {
+    this.db
+      .update(cameras)
+      .set({ viewWidth: width, viewHeight: height, updatedAt: Date.now() })
+      .where(eq(cameras.id, cameraId))
+      .run();
+  }
+
   saveDetectSize(cameraId: number, width: number, height: number) {
     this.db
       .update(cameras)

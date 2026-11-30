@@ -29,6 +29,13 @@
       "when": 1795998740013,
       "tag": "0003_object_scores",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796002621677,
+      "tag": "0004_fit_mode",
+      "breakpoints": true
     }
   ]
 }

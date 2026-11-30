@@ -1,0 +1,6 @@
+{
+  "name": "@vigicast/player",
+  "private": true,
+  "description": "Plain browser scripts (no build). CommonJS so core tests can require player/layout.js.",
+  "type": "commonjs"
+}

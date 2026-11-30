@@ -361,6 +361,9 @@
         onFallback: function (reason) {
           requestFallback(cam, reason);
         },
+        onFrameSize: function () {
+          applyLayout(); // "adapt": the frame takes the real aspect of the detection frames
+        },
       });
       annotated[cam.id] = a;
       camsEl.appendChild(a.tile);
@@ -427,6 +430,8 @@
         },
       });
       streams[cam.id] = s;
+      s.video.addEventListener('loadedmetadata', applyLayout);
+      s.video.addEventListener('resize', applyLayout); // videoWidth/videoHeight changed
       camsEl.appendChild(s.tile);
     } else if (cam.name) s.setName(cam.name);
     return s;
@@ -482,6 +487,57 @@
         '';
   }
 
+  // ------------------------------------------------------------------ image fit (player/layout.js)
+  var shown = []; // [{ tile, cam, kind: 'live' | 'annotated' }] currently on screen
+
+  /** Best known resolution of what the tile displays (real frames first, then saved sizes). */
+  function sourceSize(it) {
+    if (it.kind === 'live') {
+      var s = streams[it.cam.id];
+      if (s && s.video.videoWidth) return { w: s.video.videoWidth, h: s.video.videoHeight };
+      return it.cam.viewSize || it.cam.detectSize || null;
+    }
+    var a = annotated[it.cam.id];
+    if (a && a.canvas.width) return { w: a.canvas.width, h: a.canvas.height };
+    return it.cam.detectSize || it.cam.viewSize || null;
+  }
+
+  /**
+   * Applies the rule's fit to <video>/<canvas> (object-fit) and, in PiP, places the frame
+   * (16:9, or the camera aspect with "adapt"). A future box overlay must use
+   * VigiLayout.contentRect()/mapBox() with the same fit so boxes stay aligned.
+   */
+  function applyLayout() {
+    if (!state.showing || !window.VigiLayout) return;
+    var msg = state.showing;
+    var isPip = (msg.mode || 'full') === 'pip';
+    shown.forEach(function (it) {
+      var fit = window.VigiLayout.normFit(it.cam.fit);
+      var el = it.tile.querySelector('video, canvas');
+      if (el) el.style.objectFit = window.VigiLayout.objectFit(fit, isPip);
+      it.tile.dataset.fit = fit;
+      if (!isPip) return;
+      var size = sourceSize(it) || {};
+      var r = window.VigiLayout.pipFrame(
+        msg.pip && msg.pip.position,
+        msg.pip && msg.pip.size,
+        window.innerWidth,
+        window.innerHeight,
+        fit,
+        size.w,
+        size.h,
+      );
+      var st = it.tile.style;
+      st.left = r.x + 'px';
+      st.top = r.y + 'px';
+      st.width = r.w + 'px';
+      st.height = r.h + 'px';
+      st.right = 'auto';
+      st.bottom = 'auto';
+    });
+  }
+  window.addEventListener('resize', applyLayout);
+
   function showCamera(msg) {
     clearTimeout(state.hideOnDisconnectTimer);
     var first = !state.showing;
@@ -492,6 +548,7 @@
     var liveIds = {};
     var annotIds = {};
     var onTiles = [];
+    shown = [];
     (msg.cameras || []).forEach(function (c, i) {
       if (mode !== 'split' && i > 0) return;
       var tile;
@@ -506,11 +563,13 @@
         s.start();
         tile = s.tile;
       }
+      shown.push({ tile: tile, cam: c, kind: annotIds[c.id] ? 'annotated' : 'live' });
       clearTileStyles(tile);
       tile.classList.add('on');
       onTiles.push(tile);
     });
     if (mode === 'split') layoutSplit(onTiles);
+    applyLayout();
     Object.keys(streams).forEach(function (id) {
       if (!liveIds[id]) streams[id].tile.classList.remove('on');
     });
@@ -532,6 +591,7 @@
     clearTimeout(state.hideOnDisconnectTimer);
     var prev = state.showing;
     state.showing = null;
+    shown = [];
     Object.keys(streams).forEach(function (id) {
       streams[id].tile.classList.remove('on');
     });

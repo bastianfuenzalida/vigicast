@@ -351,6 +351,23 @@ const es = {
     prewarmHint:
       'Mantiene la conexión de video abierta en la pantalla. Desactívalo si el equipo es lento.',
     summary: '{cams} → {screens}',
+    fit: 'Ajuste de imagen',
+    fits: {
+      cover: 'Llenar el marco (recorta bordes)',
+      contain: 'Imagen completa (con barras)',
+      fill: 'Estirar (deforma)',
+      adapt: 'Adaptar el marco a la cámara (solo PiP)',
+    },
+    fitHints: {
+      cover:
+        'Sin barras: se recortan los bordes que no caben. Los recuadros de detección siguen alineados.',
+      contain: 'Se ve toda la imagen; quedan barras negras si la proporción no coincide.',
+      fill: 'Ocupa todo el marco estirando la imagen; deforma si la proporción no coincide.',
+      adapt:
+        'El PiP toma la proporción real de la cámara: sin barras ni recorte. El tamaño se aplica al lado mayor.',
+    },
+    adaptPipOnly: 'Fuera de PiP «Adaptar» se muestra como «Imagen completa».',
+    fitPreviewDefault: 'Vista previa con 704×480 (usa «Probar stream» para la resolución real)',
     viewMode: 'Vista en la TV',
     viewModes: { live: 'En vivo (fluido)', annotated: 'Con detección (recuadros)' },
     viewModeHint:
