@@ -145,3 +145,55 @@ cuadros descartados porque el anterior seguía decodificándose y object URLs vi
 en 1–2 mientras se ve la cámara y en 0 tras ocultarla. La línea `Memoria JS:` usa
 `performance.memory` (solo Chromium; en otros navegadores dice «n/d»): déjala unos minutos con la
 cámara visible y comprueba que el valor no crece de forma sostenida.
+
+## Video en vivo (MSE) y go2rtc
+
+El vivo va player → core `/live/{id}` → go2rtc `/api/ws`. En el código de Frigate 0.17.2, nginx y la
+API de Frigate hablan con go2rtc en `127.0.0.1:1984`, y el config de go2rtc que genera Frigate no
+fija `api.listen`. Para no depender del valor por defecto, VigiCast escribe
+`go2rtc.api.listen: ":1984"`: go2rtc escucha en todas las interfaces **del contenedor** (sigue sin
+publicarse por Docker) y core lo alcanza en `frigate:1984`.
+
+**Sistema → Estado → go2rtc** prueba ambos caminos:
+
+| API directa | vía Frigate (5000) | Qué significa / qué hacer                                                                                                                                                                                                                                                                |
+| ----------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OK          | OK                 | Normal.                                                                                                                                                                                                                                                                                  |
+| falla       | OK                 | go2rtc solo escucha en loopback: aplica los cambios a Frigate (escribe `listen: ":1984"`). Si sigue fallando, define `GO2RTC_WS_URL=ws://frigate:5000/live/mse/api/ws` en `deploy/.env` y `docker compose up -d core` (pasa por el nginx de Frigate; el snapshot seguirá usando ffmpeg). |
+| falla       | falla              | Frigate no está levantado: `docker compose logs frigate`.                                                                                                                                                                                                                                |
+
+En la TV, `?debug=1` muestra por stream `estado[fase] err="…" retries=N next=Ns`. Fases:
+`mediasource` → `ws` (abriendo el WebSocket con core) → `mse` (esperando que go2rtc negocie el
+códec) → `data` (esperando segmentos) → `playing`. Errores típicos:
+
+- `ws_closed 1011 upstream_error ECONNREFUSED`: core no llega a go2rtc (ver tabla de arriba).
+- `ws_closed 4401 unauthorized`: la pantalla no tiene esa cámara en sus reglas.
+- `go2rtc: …codecs…` o `no_mse_reply_10s`: el códec de la cámara no lo soporta el navegador
+  (H.265) → activa **Transcodificar a H.264** en la cámara.
+- `no_data_10s (data)`: go2rtc negoció pero la cámara no entrega video (RTSP caído).
+
+Los reintentos usan backoff exponencial con jitter (1, 2, 4, 8, 16, 30 s…). Un stream con
+`(prewarm)` se mantiene conectado aunque no esté en pantalla (regla con «Precargar stream»).
+Si la vista con detección falla 3 veces, el player **solo** cambia a «En vivo» cuando ese stream está
+en `playing`; mientras tanto mantiene el último cuadro con recuadros y sigue reintentando
+(`esperando vivo para fallback` en el debug, `annotatedFallbackPending` en el heartbeat).
+
+## Confianza mínima por objeto
+
+Cada objeto marcado en «Objetos a detectar y marcar» tiene su confianza mínima (por defecto persona
+0,6, vehículos 0,7, animales 0,6). El generador escribe en `objects.filters.<label>`:
+
+- `threshold` = ese valor, bajado al `minScore` de cualquier zona activa que vigile ese objeto (si
+  no, la zona nunca podría disparar por debajo del umbral de la cámara);
+- `min_score` = `min(threshold, 0.5)`: umbral por cuadro individual. Si fuera igual a `threshold`,
+  un solo cuadro débil haría que Frigate pierda el seguimiento del objeto (Frigate usa por defecto
+  0,5 / 0,7 con la misma lógica).
+
+## Ocultar objetos detenidos en la vista con detección: no es posible
+
+El endpoint MJPEG de Frigate 0.17.2 (`GET /api/{cámara}`, `MediaMjpegFeedQueryParams`) solo acepta
+`fps`, `height`, `bbox`, `timestamp`, `zones`, `mask`, `motion` y `regions`. No hay parámetro para
+excluir objetos estacionarios: con `bbox=1` Frigate dibuja todos los objetos seguidos. Filtrarlos en
+el player exigiría redibujar los recuadros desde los eventos MQTT/API (otro trabajo). Por eso no se
+implementó. Para reducir recuadros de objetos fijos (autos estacionados) desmarca ese objeto en la
+cámara o súbele la confianza mínima.

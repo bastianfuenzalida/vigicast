@@ -201,6 +201,9 @@ const es = {
       'Obligatoria en Frigate 0.17. Se completa sola con «Probar stream» del stream de detección.',
     detectSizeMissing: 'Falta resolución',
     trackObjects: 'Objetos a detectar y marcar',
+    objectScore: 'Confianza mínima',
+    objectScoreHint:
+      'Número junto a cada objeto: confianza mínima (0,30–0,95) para considerarlo detectado. Por defecto persona 0,6, vehículos 0,7, animales 0,6.',
     trackObjectsHint:
       'Qué detecta Frigate y qué se dibuja en la vista «Con detección». Lo que DISPARA las reglas sigue definido por los objetos de cada zona.',
     annotatedFps: 'FPS de la vista con detección',
@@ -412,6 +415,11 @@ const es = {
     upToDate: 'Al día',
     blocking: 'No se puede aplicar la configuración:',
     notices: 'Ajustes automáticos',
+    go2rtcDirect: 'API directa',
+    go2rtcViaFrigate: 'vía Frigate (5000)',
+    go2rtcWs: 'WebSocket del vivo',
+    go2rtcHint:
+      'go2rtc no responde directo pero sí a través de Frigate: el video en vivo no funcionará. Aplica los cambios a Frigate (fija go2rtc en :1984) o define GO2RTC_WS_URL=ws://frigate:5000/live/mse/api/ws en deploy/.env.',
     detect_fps_raised:
       'detección subida de {from} a {to} FPS por la vista con detección (mayor uso de CPU)',
     probeMissing: 'Detectar resolución de las cámaras que faltan',

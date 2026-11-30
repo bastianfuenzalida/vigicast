@@ -202,6 +202,9 @@ const en: Dict = {
       'Required by Frigate 0.17. Filled automatically by “Probe stream” on the detection stream.',
     detectSizeMissing: 'Missing resolution',
     trackObjects: 'Objects to detect and mark',
+    objectScore: 'Minimum confidence',
+    objectScoreHint:
+      'Number next to each object: minimum confidence (0.30–0.95) to count it as detected. Defaults: person 0.6, vehicles 0.7, animals 0.6.',
     trackObjectsHint:
       'What Frigate detects and what is boxed in the “With detection” view. What TRIGGERS rules is still defined by each zone’s objects.',
     annotatedFps: 'Detection view FPS',
@@ -411,6 +414,11 @@ const en: Dict = {
     upToDate: 'Up to date',
     blocking: 'The configuration cannot be applied:',
     notices: 'Automatic adjustments',
+    go2rtcDirect: 'Direct API',
+    go2rtcViaFrigate: 'via Frigate (5000)',
+    go2rtcWs: 'Live WebSocket',
+    go2rtcHint:
+      'go2rtc does not answer directly but does through Frigate: live video will not work. Apply the changes to Frigate (pins go2rtc to :1984) or set GO2RTC_WS_URL=ws://frigate:5000/live/mse/api/ws in deploy/.env.',
     detect_fps_raised: 'detection raised from {from} to {to} FPS for the detection view (more CPU)',
     probeMissing: 'Detect resolution of the missing cameras',
     configModified: 'Frigate modified the config: check FRIGATE_CONFIG_VERSION',

@@ -20,6 +20,8 @@ const schema = z.object({
   MASTER_KEY: str(),
   FRIGATE_URL: str('http://frigate:5000'),
   GO2RTC_URL: str('http://frigate:1984'),
+  /** Optional full go2rtc MSE websocket URL (e.g. ws://frigate:5000/live/mse/api/ws). */
+  GO2RTC_WS_URL: str(),
   /** Directory shared with Frigate's /config volume. */
   FRIGATE_CONFIG_DIR: str('./data/frigate-config'),
   FRIGATE_CONFIG_VERSION: str('0.17-0'),

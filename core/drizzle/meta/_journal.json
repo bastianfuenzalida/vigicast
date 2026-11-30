@@ -22,6 +22,13 @@
       "when": 1795908772787,
       "tag": "0002_annotated_view",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1795998740013,
+      "tag": "0003_object_scores",
+      "breakpoints": true
     }
   ]
 }

@@ -33,6 +33,7 @@ type Form = {
   detectHeight: number | null;
   detectFps: number;
   trackObjects: string[];
+  objectScores: Record<string, number>;
   annotatedFps: number;
   /** read-only, from the API */
   annotatedInUse: boolean;
@@ -54,12 +55,17 @@ const fromCamera = (c: Camera): Form => ({
   detectHeight: c.detectHeight,
   detectFps: c.detectFps,
   trackObjects: c.trackObjects?.length ? c.trackObjects : ['person'],
+  objectScores: c.objectScores ?? {},
   annotatedFps: c.annotatedFps ?? 5,
   annotatedInUse: !!c.annotatedInUse,
   enabled: c.enabled,
 });
 
 /** COCO labels offered in the panel (labels shown in the UI language). */
+const VEHICLES = new Set(['car', 'motorcycle', 'bicycle', 'truck', 'bus']);
+/** Same defaults as core (db/schema.ts): person 0.6, vehicles 0.7, animals 0.6. */
+export const defaultObjectScore = (l: string) => (VEHICLES.has(l) ? 0.7 : 0.6);
+
 export const TRACKABLE = [
   'person',
   'car',
@@ -96,6 +102,7 @@ export function CamerasPage() {
     detectHeight: null,
     detectFps: 5,
     trackObjects: ['person'],
+    objectScores: {},
     annotatedFps: 5,
     annotatedInUse: false,
     enabled: true,
@@ -384,23 +391,47 @@ function CameraForm({
           hint={t('cameras.trackObjectsHint')}
           className="sm:col-span-2"
         >
-          <div className="flex flex-wrap gap-x-4 gap-y-2">
-            {TRACKABLE.map((l) => (
-              <label key={l} className="flex items-center gap-1.5 text-sm">
-                <input
-                  type="checkbox"
-                  checked={f.trackObjects.includes(l)}
-                  onChange={(e) => {
-                    const next = e.target.checked
-                      ? [...f.trackObjects, l]
-                      : f.trackObjects.filter((x) => x !== l);
-                    if (next.length) set('trackObjects', next);
-                  }}
-                />
-                {t(`zones.labels.${l}`)}
-              </label>
-            ))}
+          <div className="grid grid-cols-1 gap-x-6 gap-y-1.5 sm:grid-cols-3">
+            {TRACKABLE.map((l) => {
+              const on = f.trackObjects.includes(l);
+              return (
+                <div key={l} className="flex items-center gap-2 text-sm">
+                  <label className="flex flex-1 items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      onChange={(e) => {
+                        const next = e.target.checked
+                          ? [...f.trackObjects, l]
+                          : f.trackObjects.filter((x) => x !== l);
+                        if (next.length) set('trackObjects', next);
+                      }}
+                    />
+                    {t(`zones.labels.${l}`)}
+                  </label>
+                  {on && (
+                    <input
+                      type="number"
+                      min={0.3}
+                      max={0.95}
+                      step={0.05}
+                      title={t('cameras.objectScore')}
+                      className="input w-20 py-1 text-xs"
+                      value={f.objectScores[l] ?? defaultObjectScore(l)}
+                      onChange={(e) => {
+                        const v = Math.min(
+                          0.95,
+                          Math.max(0.3, Number(e.target.value) || defaultObjectScore(l)),
+                        );
+                        set('objectScores', { ...f.objectScores, [l]: Math.round(v * 100) / 100 });
+                      }}
+                    />
+                  )}
+                </div>
+              );
+            })}
           </div>
+          <span className="mt-1 block text-xs text-slate-500">{t('cameras.objectScoreHint')}</span>
         </Field>
         <Field label={t('cameras.annotatedFps')} hint={t('cameras.annotatedFpsHint')}>
           <input

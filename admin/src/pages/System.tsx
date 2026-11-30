@@ -71,6 +71,30 @@ function StatusTab() {
           <dd className="flex items-center gap-2">
             <Dot ok={s.frigate.reachable} /> {s.frigate.version ?? t('dashboard.unreachable')}
           </dd>
+          <dt className="text-slate-500">go2rtc</dt>
+          <dd className="space-y-0.5 text-xs">
+            <div className="flex items-center gap-2">
+              <Dot ok={s.go2rtc.direct.ok} /> {t('system.go2rtcDirect')}:{' '}
+              <code>{s.go2rtc.url}</code>{' '}
+              {s.go2rtc.direct.ok
+                ? 'OK'
+                : (s.go2rtc.direct.error ?? `HTTP ${s.go2rtc.direct.status}`)}
+            </div>
+            <div className="flex items-center gap-2">
+              <Dot ok={s.go2rtc.viaFrigate.ok} /> {t('system.go2rtcViaFrigate')}:{' '}
+              {s.go2rtc.viaFrigate.ok
+                ? 'OK'
+                : (s.go2rtc.viaFrigate.error ?? `HTTP ${s.go2rtc.viaFrigate.status}`)}
+            </div>
+            <div className="text-slate-500">
+              {t('system.go2rtcWs')}: <code>{s.go2rtc.wsEndpoint}</code>
+            </div>
+            {!s.go2rtc.direct.ok && s.go2rtc.viaFrigate.ok && !s.go2rtc.wsOverride && (
+              <div className="rounded bg-amber-50 px-2 py-1 text-amber-800">
+                {t('system.go2rtcHint')}
+              </div>
+            )}
+          </dd>
           <dt className="text-slate-500">{t('dashboard.disk')}</dt>
           <dd>{s.disk ? `${fmtBytes(s.disk.freeBytes)} / ${fmtBytes(s.disk.totalBytes)}` : '—'}</dd>
           <dt className="text-slate-500">{t('system.license')}</dt>

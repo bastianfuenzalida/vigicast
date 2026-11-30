@@ -95,6 +95,7 @@ export class FrigateManager {
         trackObjects: cam.trackObjects,
         annotatedFps: cam.annotatedFps,
         annotatedInUse: annotated.has(cam.id),
+        objectScores: cam.objectScores,
       });
     }
     const mq = new URL(this.opts.mqttUrl);

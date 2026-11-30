@@ -24,6 +24,8 @@ snapshots:
 birdseye:
   enabled: false
 go2rtc:
+  api:
+    listen: :1984
   streams:
     cam1_det:
       - rtsp://admin:pw@192.168.1.108:554/cam/realmonitor?channel=1&subtype=1
@@ -55,10 +57,10 @@ cameras:
       filters:
         dog:
           min_score: 0.5
-          threshold: 0.65
+          threshold: 0.6
         person:
           min_score: 0.5
-          threshold: 0.65
+          threshold: 0.6
     motion:
       mask:
         - 0,0,0.3,0,0.3,0.1,0,0.1
@@ -131,6 +133,8 @@ snapshots:
 birdseye:
   enabled: false
 go2rtc:
+  api:
+    listen: :1984
   streams:
     cam1_det:
       - rtsp://admin:pw@192.168.1.108:554/cam/realmonitor?channel=1&subtype=1
@@ -162,10 +166,10 @@ cameras:
       filters:
         dog:
           min_score: 0.5
-          threshold: 0.65
+          threshold: 0.6
         person:
           min_score: 0.5
-          threshold: 0.65
+          threshold: 0.6
     motion:
       mask:
         - 0,0,0.3,0,0.3,0.1,0,0.1
@@ -229,6 +233,8 @@ snapshots:
 birdseye:
   enabled: false
 go2rtc:
+  api:
+    listen: :1984
   streams: {}
 cameras:
   vigicast_placeholder:
@@ -266,6 +272,8 @@ snapshots:
 birdseye:
   enabled: false
 go2rtc:
+  api:
+    listen: :1984
   streams:
     cam1_det:
       - rtsp://admin:pw@192.168.1.108:554/cam/realmonitor?channel=1&subtype=1
@@ -297,10 +305,10 @@ cameras:
       filters:
         dog:
           min_score: 0.5
-          threshold: 0.65
+          threshold: 0.6
         person:
           min_score: 0.5
-          threshold: 0.65
+          threshold: 0.6
     motion:
       mask:
         - 0,0,0.3,0,0.3,0.1,0,0.1
@@ -336,7 +344,7 @@ cameras:
       filters:
         car:
           min_score: 0.5
-          threshold: 0.6
+          threshold: 0.7
         person:
           min_score: 0.5
           threshold: 0.6
@@ -368,6 +376,8 @@ snapshots:
 birdseye:
   enabled: false
 go2rtc:
+  api:
+    listen: :1984
   streams:
     cam1_det:
       - rtsp://admin:pw@192.168.1.108:554/cam/realmonitor?channel=1&subtype=1
@@ -399,10 +409,10 @@ cameras:
       filters:
         dog:
           min_score: 0.5
-          threshold: 0.65
+          threshold: 0.6
         person:
           min_score: 0.5
-          threshold: 0.65
+          threshold: 0.6
     motion:
       mask:
         - 0,0,0.3,0,0.3,0.1,0,0.1
@@ -438,7 +448,7 @@ cameras:
       filters:
         car:
           min_score: 0.5
-          threshold: 0.6
+          threshold: 0.7
         person:
           min_score: 0.5
           threshold: 0.6

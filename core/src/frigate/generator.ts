@@ -1,5 +1,5 @@
 import { stringify } from 'yaml';
-import type { Point } from '../db/schema.js';
+import { defaultObjectScore, type Point } from '../db/schema.js';
 import type { DetectorType } from '../settings/service.js';
 
 export const cameraKey = (id: number) => `cam${id}`;
@@ -31,6 +31,28 @@ export interface FrigateCameraInput {
   annotatedFps?: number;
   /** True when at least one ENABLED rule shows this camera with viewMode "annotated". */
   annotatedInUse?: boolean;
+  /** Per-label minimum confidence; missing labels use defaultObjectScore(). */
+  objectScores?: Record<string, number>;
+}
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Camera-level filters for one label:
+ * - threshold = configured confidence for the label, lowered to the minScore of any active zone
+ *   watching it (otherwise that zone could never fire below the camera threshold);
+ * - min_score = min(threshold, 0.5): per-frame floor so tracking survives a single weak frame
+ *   (Frigate's default relation 0.5 / 0.7).
+ */
+export function labelFilter(
+  label: string,
+  cam: Pick<FrigateCameraInput, 'objectScores'>,
+  activeZones: Pick<FrigateZoneInput, 'objects' | 'minScore'>[],
+): { min_score: number; threshold: number } {
+  const configured = cam.objectScores?.[label] ?? defaultObjectScore(label);
+  const zoneScores = activeZones.filter((z) => z.objects.includes(label)).map((z) => z.minScore);
+  const threshold = r2(Math.min(configured, ...zoneScores));
+  return { min_score: r2(Math.min(threshold, 0.5)), threshold };
 }
 
 export const MAX_DETECT_FPS = 10;
@@ -143,7 +165,6 @@ export function generateFrigateConfig(input: FrigateGenInput): string {
       .filter((z) => z.enabled && z.points.length >= 3)
       .sort((a, b) => a.id - b.id);
     const labels = trackedLabels(cam, activeZones);
-    const minScore = activeZones.length ? Math.min(...activeZones.map((z) => z.minScore)) : 0.6;
 
     const zonesOut: Record<string, unknown> = {};
     for (const z of activeZones) {
@@ -176,12 +197,7 @@ export function generateFrigateConfig(input: FrigateGenInput): string {
       },
       objects: {
         track: labels,
-        filters: Object.fromEntries(
-          labels.map((l) => [
-            l,
-            { min_score: Math.min(0.5, minScore), threshold: Math.min(0.7, minScore) },
-          ]),
-        ),
+        filters: Object.fromEntries(labels.map((l) => [l, labelFilter(l, cam, activeZones)])),
       },
     };
     const masks = cam.masks.filter((m) => m.points.length >= 3).map((m) => coords(m.points));
@@ -221,7 +237,9 @@ export function generateFrigateConfig(input: FrigateGenInput): string {
       retain: { default: input.snapshotsRetainDays },
     },
     birdseye: { enabled: false },
-    go2rtc: { streams },
+    // go2rtc API on all interfaces of the container (still NOT published by docker): core reaches
+    // it at frigate:1984 for MSE and snapshots; Frigate's nginx keeps using 127.0.0.1:1984.
+    go2rtc: { api: { listen: ':1984' }, streams },
     cameras,
     // Tells Frigate the config schema is current, so it does not run its in-place migrations.
     version: input.configVersion,

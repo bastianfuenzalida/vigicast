@@ -128,6 +128,8 @@ export interface Camera {
   detectHeight: number | null;
   detectFps: number;
   trackObjects: string[];
+  /** Minimum confidence per tracked label; missing = default (person 0.6, vehicles 0.7, animals 0.6). */
+  objectScores: Record<string, number>;
   annotatedFps: number;
   /** An enabled rule shows this camera with viewMode "annotated". */
   annotatedInUse: boolean;
@@ -272,6 +274,13 @@ export interface SystemStatus {
   version: string;
   uptimeS: number;
   installationId: string;
+  go2rtc: {
+    url: string;
+    wsEndpoint: string;
+    wsOverride: boolean;
+    direct: { ok: boolean; status?: number; error?: string };
+    viaFrigate: { ok: boolean; status?: number; error?: string };
+  };
   frigate: {
     reachable: boolean;
     version: string | null;

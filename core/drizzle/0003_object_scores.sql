@@ -1,0 +1,1 @@
+ALTER TABLE `cameras` ADD `object_scores` text DEFAULT '{}' NOT NULL;

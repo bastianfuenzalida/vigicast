@@ -13,6 +13,7 @@ import { isValidTimeZone } from '../lib/schedule.js';
 import { detectorTypes } from '../settings/service.js';
 import { checkLicense } from '../system/license.js';
 import { parse } from './util.js';
+import { go2rtcWsEndpoint } from '../live/proxy.js';
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
@@ -23,6 +24,39 @@ async function diskUsage(dir: string) {
   } catch {
     return null;
   }
+}
+
+async function reachable(url: string): Promise<{ ok: boolean; status?: number; error?: string }> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
+    await res.arrayBuffer().catch(() => undefined);
+    return { ok: res.ok, status: res.status };
+  } catch (e) {
+    const err = e as Error & { cause?: { code?: string } };
+    return { ok: false, error: err.cause?.code ?? err.name };
+  }
+}
+
+/**
+ * Live video (MSE) needs core → go2rtc. Frigate 0.17 talks to go2rtc on 127.0.0.1:1984; if
+ * go2rtc only listens on loopback, "direct" fails while "viaFrigate" works → set GO2RTC_WS_URL.
+ */
+async function go2rtcStatus(env: {
+  GO2RTC_URL: string;
+  GO2RTC_WS_URL?: string;
+  FRIGATE_URL: string;
+}) {
+  const [direct, viaFrigate] = await Promise.all([
+    reachable(`${env.GO2RTC_URL}/api/streams`),
+    reachable(`${env.FRIGATE_URL}/api/go2rtc/streams`),
+  ]);
+  return {
+    url: env.GO2RTC_URL,
+    wsEndpoint: go2rtcWsEndpoint(env),
+    wsOverride: !!env.GO2RTC_WS_URL,
+    direct,
+    viaFrigate,
+  };
 }
 
 export function systemRoutes(app: FastifyInstance, ctx: AppContext) {
@@ -114,10 +148,11 @@ export function systemRoutes(app: FastifyInstance, ctx: AppContext) {
   // ------------------------------------------------------------------ status
 
   app.get('/api/system/status', { preHandler: requireUser }, async () => {
-    const [frigateVersion, stats, disk] = await Promise.all([
+    const [frigateVersion, stats, disk, go2rtc] = await Promise.all([
       ctx.frigate.version(),
       ctx.frigate.stats(),
       diskUsage(ctx.env.dataDir),
+      go2rtcStatus(ctx.env),
     ]);
     const s = ctx.settings.get();
     const camStats = (stats?.cameras ?? {}) as Record<
@@ -132,6 +167,7 @@ export function systemRoutes(app: FastifyInstance, ctx: AppContext) {
       version: ctx.version,
       uptimeS: Math.round((Date.now() - ctx.startedAt) / 1000),
       installationId: s.installationId,
+      go2rtc,
       frigate: {
         reachable: !!frigateVersion,
         version: frigateVersion,

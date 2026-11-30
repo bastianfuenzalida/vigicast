@@ -37,6 +37,7 @@ const cameraBody = z
       .max(TRACKABLE_LABELS.length)
       .default(['person']),
     annotatedFps: z.number().int().min(2).max(10).default(5),
+    objectScores: z.record(z.enum(TRACKABLE_LABELS), z.number().min(0.3).max(0.95)).default({}),
     enabled: z.boolean().default(true),
     sortOrder: z.number().int().optional(),
   })
@@ -116,6 +117,12 @@ export function cameraRoutes(app: FastifyInstance, ctx: AppContext) {
       detectFps: b.detectFps,
       trackObjects: [...new Set(b.trackObjects)],
       annotatedFps: b.annotatedFps,
+      // keep only scores of tracked labels, rounded to 2 decimals
+      objectScores: Object.fromEntries(
+        Object.entries(b.objectScores)
+          .filter(([l]) => b.trackObjects.includes(l as (typeof b.trackObjects)[number]))
+          .map(([l, v]) => [l, Math.round((v as number) * 100) / 100]),
+      ),
       enabled: b.enabled,
       updatedAt: Date.now(),
     };

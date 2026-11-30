@@ -4,6 +4,7 @@ import {
   FrigateConfigError,
   effectiveDetectFps,
   trackedLabels,
+  labelFilter,
   generateFrigateConfig,
   type FrigateGenInput,
 } from '../src/frigate/generator.js';
@@ -199,5 +200,47 @@ describe('generateFrigateConfig — vista con detección', () => {
     input.cameras[0].trackObjects = ['person', 'car'];
     input.cameras[0].annotatedFps = 8;
     expect(generateFrigateConfig(input)).toMatchSnapshot();
+  });
+});
+
+describe('generateFrigateConfig — confianza por objeto', () => {
+  it('defaults: persona 0.6, vehículos 0.7, animales 0.6 (min_score = min(threshold, 0.5))', () => {
+    expect(labelFilter('person', {}, [])).toEqual({ min_score: 0.5, threshold: 0.6 });
+    expect(labelFilter('truck', {}, [])).toEqual({ min_score: 0.5, threshold: 0.7 });
+    expect(labelFilter('bird', {}, [])).toEqual({ min_score: 0.5, threshold: 0.6 });
+  });
+
+  it('usa el valor configurado y lo baja al minScore de una zona que vigila ese objeto', () => {
+    expect(labelFilter('car', { objectScores: { car: 0.8 } }, [])).toEqual({
+      min_score: 0.5,
+      threshold: 0.8,
+    });
+    expect(labelFilter('person', { objectScores: { person: 0.4 } }, [])).toEqual({
+      min_score: 0.4,
+      threshold: 0.4,
+    });
+    const zones = [
+      { objects: ['person'], minScore: 0.55 },
+      { objects: ['car'], minScore: 0.3 },
+    ];
+    expect(labelFilter('person', { objectScores: { person: 0.75 } }, zones).threshold).toBe(0.55);
+    expect(labelFilter('car', {}, zones).threshold).toBe(0.3);
+  });
+
+  it('escribe objects.filters.<label> con esos valores en el config', () => {
+    const input = base();
+    input.cameras[0].trackObjects = ['person', 'car', 'dog'];
+    input.cameras[0].objectScores = { car: 0.85, dog: 0.65 };
+    const cfg = parse(generateFrigateConfig(input));
+    expect(cfg.cameras.cam2.objects.filters).toEqual({
+      car: { min_score: 0.5, threshold: 0.85 },
+      dog: { min_score: 0.5, threshold: 0.65 },
+      person: { min_score: 0.5, threshold: 0.6 },
+    });
+  });
+
+  it('go2rtc API escucha en todas las interfaces del contenedor', () => {
+    const cfg = parse(generateFrigateConfig(base()));
+    expect(cfg.go2rtc.api).toEqual({ listen: ':1984' });
   });
 });

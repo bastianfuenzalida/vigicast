@@ -20,8 +20,20 @@ export function canViewCamera(ctx: AppContext, req: FastifyRequest, cameraId: nu
   return screenId !== null && ctx.players.canScreenView(screenId, cameraId);
 }
 
+/**
+ * go2rtc MSE websocket endpoint. Default: go2rtc API directly (GO2RTC_URL + /api/ws).
+ * GO2RTC_WS_URL overrides it, e.g. ws://frigate:5000/live/mse/api/ws to go through Frigate's
+ * nginx when go2rtc only listens on the container's loopback.
+ */
+export function go2rtcWsEndpoint(env: { GO2RTC_URL: string; GO2RTC_WS_URL?: string }): string {
+  return env.GO2RTC_WS_URL || `${env.GO2RTC_URL.replace(/^http/, 'ws').replace(/\/$/, '')}/api/ws`;
+}
+
+/** WebSocket close reasons are limited to 123 bytes. */
+const reason = (s: string) => Buffer.from(s).subarray(0, 120).toString();
+
 export function registerLiveProxy(app: FastifyInstance, ctx: AppContext) {
-  const wsBase = ctx.env.GO2RTC_URL.replace(/^http/, 'ws');
+  const endpoint = go2rtcWsEndpoint(ctx.env);
 
   app.get<{ Params: { cameraId: string } }>(
     '/live/:cameraId',
@@ -34,7 +46,7 @@ export function registerLiveProxy(app: FastifyInstance, ctx: AppContext) {
       }
 
       const upstream = new WebSocket(
-        `${wsBase}/api/ws?src=${encodeURIComponent(viewStreamKey(cameraId))}`,
+        `${endpoint}?src=${encodeURIComponent(viewStreamKey(cameraId))}`,
         {
           handshakeTimeout: 8000,
         },
@@ -48,10 +60,21 @@ export function registerLiveProxy(app: FastifyInstance, ctx: AppContext) {
       upstream.on('message', (data, isBinary) => {
         if (client.readyState === client.OPEN) client.send(data, { binary: isBinary });
       });
-      upstream.on('close', () => client.close(1000, 'upstream_closed'));
+      // Forward the real cause so the player debug overlay can show it.
+      upstream.on('close', (code, why) =>
+        client.close(
+          1000,
+          reason(`upstream_closed ${code}${why.length ? ' ' + why.toString() : ''}`),
+        ),
+      );
+      upstream.on('unexpected-response', (_r, res) => {
+        client.close(1011, reason(`upstream_http_${res.statusCode}`));
+        upstream.terminate();
+      });
       upstream.on('error', (err) => {
-        req.log.warn({ cameraId, err: err.message }, 'go2rtc upstream error');
-        client.close(1011, 'upstream_error');
+        const code = (err as NodeJS.ErrnoException).code ?? err.message;
+        req.log.warn({ cameraId, endpoint, err: err.message }, 'go2rtc upstream error');
+        client.close(1011, reason(`upstream_error ${code}`));
       });
 
       client.on('message', (data, isBinary) => {

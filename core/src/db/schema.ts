@@ -42,6 +42,12 @@ export const TRACKABLE_LABELS = [
   'bird',
 ] as const;
 export type TrackableLabel = (typeof TRACKABLE_LABELS)[number];
+
+const VEHICLES = new Set(['car', 'motorcycle', 'bicycle', 'truck', 'bus']);
+/** Default per-object confidence: person 0.6, vehicles 0.7, animals 0.6. */
+export function defaultObjectScore(label: string): number {
+  return VEHICLES.has(label) ? 0.7 : 0.6;
+}
 export interface ScheduleWindow {
   /** 0 = Sunday … 6 = Saturday. Empty = every day. */
   days: number[];
@@ -148,6 +154,14 @@ export const cameras = sqliteTable('cameras', {
     .$type<string[]>()
     .notNull()
     .default(sql`'["person"]'`),
+  /**
+   * Minimum confidence per tracked label ({ car: 0.75 }); missing labels use
+   * defaultObjectScore(). Generates objects.filters.<label>.threshold / min_score.
+   */
+  objectScores: text('object_scores', { mode: 'json' })
+    .$type<Record<string, number>>()
+    .notNull()
+    .default(sql`'{}'`),
   /** FPS of the annotated (bounding boxes) MJPEG view, 2–10. */
   annotatedFps: integer('annotated_fps').notNull().default(5),
   enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
