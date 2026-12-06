@@ -20,6 +20,13 @@ services:
       - ./caddy/config:/config
     depends_on:
       - core
+    # Caddy's admin API (localhost only, inside the container) answers when Caddy is up.
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:2019/config/']
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     networks: [vigicast]
 
   core:
@@ -44,8 +51,12 @@ services:
     volumes:
       - ./data:/data
       - ./frigate/config:/frigate-config
+    # NOTE: depends_on only orders `docker compose up`. After a reboot the Docker daemon restarts
+    # containers by restart policy without waiting; core/Frigate then reconnect to MQTT by
+    # themselves (core retries every 3 s, Frigate restarts until the broker answers).
     depends_on:
-      - mosquitto
+      mosquitto:
+        condition: service_healthy
     networks: [vigicast]
 
   frigate:
@@ -71,7 +82,14 @@ services:
       core:
         condition: service_healthy
       mosquitto:
-        condition: service_started
+        condition: service_healthy
+    # Explicit (does not rely on the image's own): Frigate's internal API answers.
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', '-o', '/dev/null', 'http://127.0.0.1:5000/api/version']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 180s
     networks: [vigicast]
 
   mosquitto:
@@ -80,14 +98,24 @@ services:
     environment:
       MQTT_USER: ${MQTT_USER:-vigicast}
       MQTT_PASSWORD: ${MQTT_PASSWORD}
-    # Build the password file from env at every start (no secrets in the repo).
-    entrypoint: >
-      sh -c 'mosquitto_passwd -b -c /mosquitto/data/passwd "$$MQTT_USER" "$$MQTT_PASSWORD" &&
-             chown mosquitto:mosquitto /mosquitto/data/passwd && chmod 0700 /mosquitto/data/passwd &&
-             exec mosquitto -c /mosquitto/config/mosquitto.conf'
+    # Rebuilds the password file from .env on every start, idempotently (see the script).
+    entrypoint: ['sh', '/vigicast/mosquitto-start.sh']
     volumes:
       - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto-start.sh:/vigicast/mosquitto-start.sh:ro
       - ./mosquitto/data:/mosquitto/data
+    # Healthy = the broker accepts our credentials and serves $SYS (retained, so -C 1 returns
+    # at once). -W 3 bounds the wait.
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'mosquitto_sub -h 127.0.0.1 -p 1883 -u "$$MQTT_USER" -P "$$MQTT_PASSWORD" -t ''$$SYS/broker/uptime'' -C 1 -W 3 >/dev/null || exit 1',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     networks: [vigicast]
 
 networks:
