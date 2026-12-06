@@ -99,6 +99,11 @@ editar → npm test / lint / build  →  git push            →       cd ~/vigi
 
 Las migraciones de la base de datos corren solas al arrancar core.
 
+## Reinicios y cortes de luz
+
+Todo vuelve solo tras un reboot o corte de luz (arranques idempotentes, escrituras atómicas,
+healthchecks en los 4 servicios). Prueba y detalles: [docs/operations.md](docs/operations.md).
+
 ## Depurar en el servidor
 
 ```bash

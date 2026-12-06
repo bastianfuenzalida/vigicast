@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type Camera, type SystemStatus } from '../api';
 import { useAuth } from '../auth';
+import { MqttAlert } from '../components/MqttAlert';
 import { useI18n } from '../i18n';
 import {
   Badge,
@@ -82,6 +83,7 @@ export function DashboardPage() {
   return (
     <>
       <PageHeader title={t('dashboard.title')} />
+      <MqttAlert status={s} />
       {isAdmin && (s.frigate.blockingErrors > 0 || s.frigate.configModified) && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">
           ⚠ {s.frigate.configModified ? t('system.configModified') : t('system.blocking')}

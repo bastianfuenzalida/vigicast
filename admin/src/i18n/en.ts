@@ -430,6 +430,9 @@ const en: Dict = {
     upToDate: 'Up to date',
     blocking: 'The configuration cannot be applied:',
     notices: 'Automatic adjustments',
+    mqttDown: 'Detection inactive: the MQTT bus is not responding',
+    mqttDownHint:
+      'Disconnected since {since} ({min} min): Frigate detections do not reach the rules. On the server check: docker compose ps and docker compose logs mosquitto.',
     go2rtcDirect: 'Direct API',
     go2rtcViaFrigate: 'via Frigate (5000)',
     go2rtcWs: 'Live WebSocket',

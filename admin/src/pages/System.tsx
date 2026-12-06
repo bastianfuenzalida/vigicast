@@ -18,6 +18,7 @@ import {
   useData,
 } from '../ui';
 import { timeZones } from './Setup';
+import { MqttAlert } from '../components/MqttAlert';
 
 type Tab = 'status' | 'frigate' | 'settings' | 'events' | 'audit';
 
@@ -59,6 +60,9 @@ function StatusTab() {
   const s = st.data;
   return (
     <div className="grid gap-6 lg:grid-cols-2">
+      <div className="lg:col-span-2 -mb-6 empty:hidden">
+        <MqttAlert status={s} />
+      </div>
       <div className="card p-5">
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
           <dt className="text-slate-500">{t('system.version')}</dt>

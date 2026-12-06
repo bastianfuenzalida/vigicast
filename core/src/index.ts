@@ -17,6 +17,8 @@ import { MediaService } from './media/service.js';
 import { PlayerHub } from './players/hub.js';
 import { RuleRuntime } from './rules/runtime.js';
 import { SettingsService } from './settings/service.js';
+import { MqttHealthMonitor } from './system/mqtt-health.js';
+import { audit } from './auth/audit.js';
 import { FrigateMqttSource, type ZoneMapEntry } from './triggers/frigate-mqtt.js';
 import { ManualSource } from './triggers/manual.js';
 import { TriggerManager } from './triggers/manager.js';
@@ -125,6 +127,7 @@ async function main() {
   const media = new MediaService(db, ffmpeg, bus, env.mediaDir, log.child({ mod: 'media' }));
   const sessions = new SessionStore(db);
 
+  const mqttHealth = new MqttHealthMonitor(Date.now());
   const ctx: AppContext = {
     env,
     version,
@@ -144,6 +147,7 @@ async function main() {
     rules,
     players,
     media,
+    mqttHealth,
   };
 
   // Wiring
@@ -179,12 +183,33 @@ async function main() {
   housekeeping();
   const hk = setInterval(housekeeping, 3600_000);
 
+  // MQTT watchdog: without the bus no detection reaches the rules. Alert after 60 s down
+  // (panel shows it from /api/system/status) and write both transitions to the audit log.
+  const mqttWatch = setInterval(() => {
+    const src = triggers.status().find((s) => s.type === 'frigate');
+    const { transition, downForMs } = mqttHealth.check(Date.now(), !!src?.connected);
+    if (transition === 'down') {
+      log.error(
+        { downForS: Math.round(downForMs / 1000), err: src?.error },
+        'MQTT bus down: detection inactive',
+      );
+      audit(db, null, 'mqtt_down', 'system', null, {
+        downForS: Math.round(downForMs / 1000),
+        error: src?.error ?? null,
+      });
+    } else if (transition === 'restored') {
+      log.info({ downForS: Math.round(downForMs / 1000) }, 'MQTT bus restored');
+      audit(db, null, 'mqtt_restored', 'system', null, { downForS: Math.round(downForMs / 1000) });
+    }
+  }, 5000);
+
   const app = await buildApp(ctx);
   await app.listen({ host: env.HOST, port: env.PORT });
 
   const shutdown = async (signal: string) => {
     log.info({ signal }, 'Shutting down');
     clearInterval(hk);
+    clearInterval(mqttWatch);
     rules.stop();
     players.close();
     await triggers.stopAll();

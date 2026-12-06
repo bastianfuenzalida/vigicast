@@ -9,6 +9,7 @@ import type { Bus } from './lib/bus.js';
 import type { SecretBox } from './lib/crypto.js';
 import type { Ffmpeg } from './lib/ffmpeg.js';
 import type { MediaService } from './media/service.js';
+import type { MqttHealthMonitor } from './system/mqtt-health.js';
 import type { PlayerHub } from './players/hub.js';
 import type { RuleRuntime } from './rules/runtime.js';
 import type { SettingsService } from './settings/service.js';
@@ -34,4 +35,5 @@ export interface AppContext {
   rules: RuleRuntime;
   players: PlayerHub;
   media: MediaService;
+  mqttHealth: MqttHealthMonitor;
 }

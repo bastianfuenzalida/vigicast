@@ -277,6 +277,13 @@ export interface SystemStatus {
   version: string;
   uptimeS: number;
   installationId: string;
+  mqtt: {
+    connected: boolean;
+    downSince: number | null;
+    alert: boolean;
+    thresholdMs: number;
+    error: string | null;
+  };
   go2rtc: {
     url: string;
     wsEndpoint: string;

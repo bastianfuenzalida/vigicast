@@ -168,6 +168,11 @@ export function systemRoutes(app: FastifyInstance, ctx: AppContext) {
       uptimeS: Math.round((Date.now() - ctx.startedAt) / 1000),
       installationId: s.installationId,
       go2rtc,
+      // detection pipeline health: alert=true → "Detección inactiva: el bus MQTT no responde"
+      mqtt: {
+        ...ctx.mqttHealth.state(),
+        error: ctx.triggers.status().find((t) => t.type === 'frigate')?.error ?? null,
+      },
       frigate: {
         reachable: !!frigateVersion,
         version: frigateVersion,

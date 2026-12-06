@@ -432,6 +432,9 @@ const es = {
     upToDate: 'Al día',
     blocking: 'No se puede aplicar la configuración:',
     notices: 'Ajustes automáticos',
+    mqttDown: 'Detección inactiva: el bus MQTT no responde',
+    mqttDownHint:
+      'Sin conexión desde {since} ({min} min): las detecciones de Frigate no llegan a las reglas. Revisa en el servidor: docker compose ps y docker compose logs mosquitto.',
     go2rtcDirect: 'API directa',
     go2rtcViaFrigate: 'vía Frigate (5000)',
     go2rtcWs: 'WebSocket del vivo',
