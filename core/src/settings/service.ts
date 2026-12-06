@@ -36,6 +36,10 @@ export const settingsSchema = z.object({
     cpuThreads: z.number().int().min(1).max(16),
   }),
   retentionDays: z.number().int().min(1).max(365),
+  /** Frigate snapshot retention (days, fractional allowed). */
+  snapshotRetentionDays: z.number().min(0.25).max(365),
+  /** Total size limit for uploaded content (GB). 0 = no limit. */
+  maxContentGb: z.number().min(0).max(10_000),
   maxUploadMb: z.number().int().min(1).max(10_000),
   defaultImageSeconds: z.number().int().min(1).max(3600),
   license: z.object({ key: z.string().nullable() }),
@@ -57,6 +61,8 @@ export const defaultSettings = (): AppSettings => ({
   },
   detector: { type: 'cpu', hwaccel: 'none', cpuThreads: 3 },
   retentionDays: 7,
+  snapshotRetentionDays: 3,
+  maxContentGb: 20,
   maxUploadMb: 500,
   defaultImageSeconds: 10,
   license: { key: null },

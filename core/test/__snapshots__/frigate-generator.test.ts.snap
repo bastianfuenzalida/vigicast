@@ -17,7 +17,7 @@ detectors:
 record:
   enabled: false
 snapshots:
-  enabled: true
+  enabled: false
   bounding_box: true
   retain:
     default: 7
@@ -76,6 +76,8 @@ cameras:
             threshold: 0.65
           person:
             threshold: 0.65
+    snapshots:
+      enabled: true
   cam2:
     enabled: true
     ffmpeg:
@@ -96,6 +98,8 @@ cameras:
         person:
           min_score: 0.5
           threshold: 0.6
+    snapshots:
+      enabled: true
 version: 0.17-0
 "
 `;
@@ -126,7 +130,7 @@ ffmpeg:
 record:
   enabled: false
 snapshots:
-  enabled: true
+  enabled: false
   bounding_box: true
   retain:
     default: 7
@@ -185,6 +189,8 @@ cameras:
             threshold: 0.65
           person:
             threshold: 0.65
+    snapshots:
+      enabled: true
   cam2:
     enabled: true
     ffmpeg:
@@ -205,6 +211,8 @@ cameras:
         person:
           min_score: 0.5
           threshold: 0.6
+    snapshots:
+      enabled: true
 version: 0.17-0
 "
 `;
@@ -226,7 +234,7 @@ detectors:
 record:
   enabled: false
 snapshots:
-  enabled: true
+  enabled: false
   bounding_box: true
   retain:
     default: 7
@@ -265,7 +273,7 @@ detectors:
 record:
   enabled: false
 snapshots:
-  enabled: true
+  enabled: false
   bounding_box: true
   retain:
     default: 7
@@ -324,6 +332,8 @@ cameras:
             threshold: 0.65
           person:
             threshold: 0.65
+    snapshots:
+      enabled: true
   cam2:
     enabled: true
     ffmpeg:
@@ -348,6 +358,8 @@ cameras:
         person:
           min_score: 0.5
           threshold: 0.6
+    snapshots:
+      enabled: true
 version: 0.17-0
 "
 `;
@@ -369,7 +381,7 @@ detectors:
 record:
   enabled: false
 snapshots:
-  enabled: true
+  enabled: false
   bounding_box: true
   retain:
     default: 7
@@ -428,6 +440,8 @@ cameras:
             threshold: 0.65
           person:
             threshold: 0.65
+    snapshots:
+      enabled: true
   cam2:
     enabled: true
     ffmpeg:
@@ -452,6 +466,8 @@ cameras:
         person:
           min_score: 0.5
           threshold: 0.6
+    snapshots:
+      enabled: true
 version: 0.17-0
 "
 `;

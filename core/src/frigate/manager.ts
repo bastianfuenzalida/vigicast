@@ -1,11 +1,18 @@
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Logger } from 'pino';
 import { cleanupAtomicLeftovers, writeFileAtomic } from '../lib/atomic.js';
 import type { DB } from '../db/client.js';
-import { frigateConfigVersions, motionMasks, recorders, zones } from '../db/schema.js';
+import {
+  frigateConfigVersions,
+  motionMasks,
+  recorders,
+  ruleSources,
+  rules,
+  zones,
+} from '../db/schema.js';
 import type { CameraService, RecorderRow } from '../cameras/service.js';
 import { maskUrl } from '../lib/crypto.js';
 import type { SettingsService } from '../settings/service.js';
@@ -74,6 +81,32 @@ export class FrigateManager {
     const warnings: GeneratedConfig['warnings'] = [];
     const cams: FrigateCameraInput[] = [];
     const annotated = this.cameras.annotatedInUseIds();
+    // sources of ENABLED rules → which zones / labels trigger per camera (snapshots only for those)
+    const sources = this.db
+      .select({ cameraId: ruleSources.cameraId, zoneId: ruleSources.zoneId })
+      .from(ruleSources)
+      .innerJoin(rules, and(eq(rules.id, ruleSources.ruleId), eq(rules.enabled, true)))
+      .all();
+    const triggersFor = (cameraId: number) => {
+      const camZones = allZones.filter((z) => z.cameraId === cameraId && z.enabled);
+      const mine = sources.filter((s) => s.cameraId === cameraId);
+      let zoneIds: number[] | null = [];
+      const labels = new Set<string>();
+      for (const s of mine) {
+        if (s.zoneId === null) {
+          zoneIds = null; // any detection of the camera triggers (same labels as frigate/camN/*)
+          labels.add('person');
+          camZones.forEach((z) => z.objects.forEach((o) => labels.add(o)));
+        } else {
+          const z = camZones.find((x) => x.id === s.zoneId);
+          if (!z) continue;
+          if (zoneIds) zoneIds.push(z.id);
+          z.objects.forEach((o) => labels.add(o));
+        }
+      }
+      const inUse = zoneIds === null || zoneIds.length > 0;
+      return { inUse, zoneIds, labels: [...labels].sort() };
+    };
     for (const cam of this.cameras.list()) {
       if (!cam.enabled) continue;
       let urls;
@@ -97,6 +130,7 @@ export class FrigateManager {
         annotatedFps: cam.annotatedFps,
         annotatedInUse: annotated.has(cam.id),
         objectScores: cam.objectScores,
+        snapshotTriggers: triggersFor(cam.id),
       });
     }
     const mq = new URL(this.opts.mqttUrl);
@@ -110,7 +144,7 @@ export class FrigateManager {
           withCredentials: this.opts.mqttWithCredentials,
         },
         detector: s.detector,
-        snapshotsRetainDays: s.retentionDays,
+        snapshotsRetainDays: s.snapshotRetentionDays,
         configVersion: this.opts.configVersion,
         cameras: cams,
       },
@@ -209,6 +243,53 @@ export class FrigateManager {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Deletes Frigate events (and their snapshot files) that started more than `olderThanDays`
+   * ago, through Frigate's API (port 5000, internal) so its DB and disk stay consistent:
+   * GET /api/events?before&has_snapshot=1 → DELETE /api/events/ {event_ids}, falling back to
+   * DELETE /api/events/{id}. Frigate also expires snapshots by itself every 5 minutes using
+   * snapshots.retain; this is for "free space now" (e.g. after lowering the retention).
+   */
+  async cleanupSnapshots(
+    olderThanDays: number,
+    maxEvents = 5000,
+  ): Promise<{ deleted: number; failed: number; remaining: boolean }> {
+    const before = (Date.now() - olderThanDays * 86_400_000) / 1000;
+    const base = this.opts.frigateUrl;
+    let deleted = 0;
+    let failed = 0;
+    while (deleted + failed < maxEvents) {
+      const q = new URLSearchParams({ before: String(before), has_snapshot: '1', limit: '200' });
+      const res = await fetch(`${base}/api/events?${q}`, { signal: AbortSignal.timeout(15_000) });
+      if (!res.ok) throw new Error(`frigate_events_http_${res.status}`);
+      const ids = ((await res.json()) as { id: string }[]).map((e) => e.id);
+      if (ids.length === 0) return { deleted, failed, remaining: false };
+      const bulk = await fetch(`${base}/api/events/`, {
+        method: 'DELETE',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ event_ids: ids }),
+        signal: AbortSignal.timeout(60_000),
+      }).catch(() => null);
+      if (bulk?.ok) {
+        deleted += ids.length;
+        continue;
+      }
+      let progress = 0;
+      for (const id of ids) {
+        const r = await fetch(`${base}/api/events/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+          signal: AbortSignal.timeout(15_000),
+        }).catch(() => null);
+        if (r?.ok) {
+          deleted++;
+          progress++;
+        } else failed++;
+      }
+      if (progress === 0) return { deleted, failed, remaining: true }; // stuck: do not loop forever
+    }
+    return { deleted, failed, remaining: true };
   }
 
   async stats(): Promise<Record<string, unknown> | null> {

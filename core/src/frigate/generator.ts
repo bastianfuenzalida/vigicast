@@ -33,6 +33,41 @@ export interface FrigateCameraInput {
   annotatedInUse?: boolean;
   /** Per-label minimum confidence; missing labels use defaultObjectScore(). */
   objectScores?: Record<string, number>;
+  /**
+   * What enabled rules need from this camera (computed by the manager):
+   * - inUse false → no snapshots for this camera;
+   * - zoneIds: zones that trigger rules; null = a rule triggers on any detection of the camera;
+   * - labels: labels that trigger.
+   * Undefined = no restriction (snapshots for every object).
+   */
+  snapshotTriggers?: { inUse: boolean; zoneIds: number[] | null; labels: string[] };
+}
+
+/**
+ * Per-camera snapshots: only what rules use. Frigate 0.17.2 SnapshotsConfig has required_zones
+ * but no label filter, so labels that never trigger get retain.objects.<label> = 0 → Frigate
+ * still writes them but its cleanup (every 5 min) deletes them on the next pass.
+ */
+export function snapshotsBlock(
+  cam: Pick<FrigateCameraInput, 'snapshotTriggers'>,
+  tracked: string[],
+  activeZoneIds: number[],
+  retainDays: number,
+): Record<string, unknown> {
+  const t = cam.snapshotTriggers;
+  if (!t) return { enabled: true };
+  if (!t.inUse) return { enabled: false };
+  const out: Record<string, unknown> = { enabled: true };
+  if (t.zoneIds) {
+    const zones = t.zoneIds.filter((id) => activeZoneIds.includes(id)).sort((a, b) => a - b);
+    if (zones.length) out.required_zones = zones.map(zoneKey);
+  }
+  const drop = tracked.filter((l) => !t.labels.includes(l));
+  out.retain = {
+    default: retainDays,
+    ...(drop.length ? { objects: Object.fromEntries(drop.map((l) => [l, 0])) } : {}),
+  };
+  return out;
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -203,6 +238,12 @@ export function generateFrigateConfig(input: FrigateGenInput): string {
     const masks = cam.masks.filter((m) => m.points.length >= 3).map((m) => coords(m.points));
     if (masks.length) camera.motion = { mask: masks };
     if (Object.keys(zonesOut).length) camera.zones = zonesOut;
+    camera.snapshots = snapshotsBlock(
+      cam,
+      labels,
+      activeZones.map((z) => z.id),
+      input.snapshotsRetainDays,
+    );
     cameras[cameraKey(cam.id)] = camera;
   }
 
@@ -231,8 +272,9 @@ export function generateFrigateConfig(input: FrigateGenInput): string {
       ? { ffmpeg: { hwaccel_args: HWACCEL[input.detector.hwaccel] } }
       : {}),
     record: { enabled: false },
+    // Global defaults; each camera enables them only if a rule uses it (see snapshotsBlock).
     snapshots: {
-      enabled: true,
+      enabled: false,
       bounding_box: true,
       retain: { default: input.snapshotsRetainDays },
     },

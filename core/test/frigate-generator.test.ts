@@ -5,6 +5,7 @@ import {
   effectiveDetectFps,
   trackedLabels,
   labelFilter,
+  snapshotsBlock,
   generateFrigateConfig,
   type FrigateGenInput,
 } from '../src/frigate/generator.js';
@@ -242,5 +243,62 @@ describe('generateFrigateConfig — confianza por objeto', () => {
   it('go2rtc API escucha en todas las interfaces del contenedor', () => {
     const cfg = parse(generateFrigateConfig(base()));
     expect(cfg.go2rtc.api).toEqual({ listen: ':1984' });
+  });
+});
+
+describe('generateFrigateConfig — snapshots solo para lo que disparan las reglas', () => {
+  it('cámara sin reglas habilitadas → sin snapshots', () => {
+    expect(
+      snapshotsBlock(
+        { snapshotTriggers: { inUse: false, zoneIds: [], labels: [] } },
+        ['person'],
+        [7],
+        3,
+      ),
+    ).toEqual({ enabled: false });
+  });
+
+  it('regla por zona → required_zones y retain 0 para los labels que no disparan', () => {
+    const b = snapshotsBlock(
+      { snapshotTriggers: { inUse: true, zoneIds: [9, 7], labels: ['person'] } },
+      ['car', 'dog', 'person'],
+      [7], // zone 9 is disabled / not in the config → not required
+      3,
+    );
+    expect(b).toEqual({
+      enabled: true,
+      required_zones: ['zone7'],
+      retain: { default: 3, objects: { car: 0, dog: 0 } },
+    });
+  });
+
+  it('regla de cámara completa → sin required_zones', () => {
+    expect(
+      snapshotsBlock(
+        { snapshotTriggers: { inUse: true, zoneIds: null, labels: ['person'] } },
+        ['person'],
+        [7],
+        1.5,
+      ),
+    ).toEqual({
+      enabled: true,
+      retain: { default: 1.5 },
+    });
+  });
+
+  it('en el config: global desactivado, por cámara según sus reglas', () => {
+    const input = base();
+    input.snapshotsRetainDays = 3;
+    input.cameras[0].snapshotTriggers = { inUse: false, zoneIds: [], labels: [] };
+    input.cameras[1].trackObjects = ['person', 'car'];
+    input.cameras[1].snapshotTriggers = { inUse: true, zoneIds: [7], labels: ['person'] };
+    const cfg = parse(generateFrigateConfig(input));
+    expect(cfg.snapshots).toEqual({ enabled: false, bounding_box: true, retain: { default: 3 } });
+    expect(cfg.cameras.cam2.snapshots).toEqual({ enabled: false });
+    expect(cfg.cameras.cam1.snapshots).toEqual({
+      enabled: true,
+      required_zones: ['zone7'],
+      retain: { default: 3, objects: { car: 0, dog: 0 } },
+    });
   });
 });
