@@ -5,10 +5,19 @@
 
 name: vigicast
 
+# Log rotation per service (does not depend on the host's /etc/docker/daemon.json):
+# at most 3 × 10 MB per container.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '3'
+
 services:
   caddy:
     image: caddy:2
     restart: unless-stopped
+    logging: *logging
     ports:
       - '${HTTP_PORT:-80}:80'
       - '${HTTPS_PORT:-443}:443'
@@ -35,6 +44,7 @@ services:
       context: ..
       dockerfile: Dockerfile
     restart: unless-stopped
+    logging: *logging
     environment:
       TZ: ${TZ:-America/Santiago}
       LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -43,6 +53,7 @@ services:
       MQTT_USER: ${MQTT_USER:-vigicast}
       MQTT_PASSWORD: ${MQTT_PASSWORD:?set MQTT_PASSWORD in .env}
       FRIGATE_URL: http://frigate:5000
+      FRIGATE_MEDIA_DIR: /frigate-media
       GO2RTC_URL: http://frigate:1984
       FRIGATE_CONFIG_VERSION: ${FRIGATE_CONFIG_VERSION:-0.17-0}
       COOKIE_SECURE: ${COOKIE_SECURE:-auto}
@@ -51,6 +62,8 @@ services:
     volumes:
       - ./data:/data
       - ./frigate/config:/frigate-config
+      # read-only: core only measures snapshot usage (cleanup goes through Frigate's API)
+      - ./frigate/media:/frigate-media:ro
     # NOTE: depends_on only orders `docker compose up`. After a reboot the Docker daemon restarts
     # containers by restart policy without waiting; core/Frigate then reconnect to MQTT by
     # themselves (core retries every 3 s, Frigate restarts until the broker answers).
@@ -63,6 +76,7 @@ services:
     # Pinned version (set FRIGATE_IMAGE in .env, never ":stable"). See docs/frigate.md.
     image: ${FRIGATE_IMAGE:-ghcr.io/blakeblackshear/frigate:0.17.2}
     restart: unless-stopped
+    logging: *logging
     # SECURITY: no "ports:" on purpose. Frigate API (5000/8971), go2rtc (1984) and RTSP restream
     # (8554) are only reachable by core over the internal network. Do not publish them.
     shm_size: ${FRIGATE_SHM_SIZE:-256mb}
@@ -95,6 +109,7 @@ services:
   mosquitto:
     image: eclipse-mosquitto:2
     restart: unless-stopped
+    logging: *logging
     environment:
       MQTT_USER: ${MQTT_USER:-vigicast}
       MQTT_PASSWORD: ${MQTT_PASSWORD}

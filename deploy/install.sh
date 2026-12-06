@@ -105,6 +105,35 @@ if [[ ${#DEVICES[@]} -gt 0 || $USB_CORAL -eq 1 ]]; then
   c_info "Escrito $OVERRIDE (elige el detector en Sistema → Frigate)"
 fi
 
+# ------------------------------------------------------------------ disk (LVM)
+# Ubuntu's installer leaves ~half of the disk unallocated in the LVM volume group (e.g. a 40 GB
+# VM gets a ~19 GB root). Offer to grow the root LV (and its filesystem, -r) into that space.
+extend_root_lv() {
+  command -v lvs >/dev/null 2>&1 || return 0
+  local src vg free_g size_g yn
+  src="$(findmnt -no SOURCE / 2>/dev/null || true)"
+  [[ -n "$src" ]] || return 0
+  lvs "$src" >/dev/null 2>&1 || return 0 # root is not an LVM logical volume
+  vg="$(lvs --noheadings -o vg_name "$src" | tr -d ' ')"
+  free_g="$(vgs --noheadings --units g --nosuffix -o vg_free "$vg" | tr -d ' ')"
+  size_g="$(lvs --noheadings --units g --nosuffix -o lv_size "$src" | tr -d ' ')"
+  # ignore tiny leftovers (< 1 GB)
+  awk -v f="${free_g:-0}" 'BEGIN { exit !(f >= 1) }' || return 0
+  c_warn "El volumen raíz ($src, ${size_g%.*} GB) puede crecer ${free_g%.*} GB: el grupo LVM '$vg' tiene espacio sin asignar."
+  ask yn "¿Extender ahora el volumen raíz para usar todo el espacio libre? (s/N)" "N"
+  if [[ "$yn" =~ ^[sSyY] ]]; then
+    c_info "lvextend -r -l +100%FREE $src"
+    if lvextend -r -l +100%FREE "$src"; then
+      c_info "Volumen extendido. Espacio en /: $(df -h / | awk 'NR==2 {print $2 " total, " $4 " libres"}')"
+    else
+      c_warn "No se pudo extender el volumen (detalle arriba). Reintenta con: sudo lvextend -r -l +100%FREE $src"
+    fi
+  else
+    c_info "Sin cambios. Para hacerlo después: sudo lvextend -r -l +100%FREE $src"
+  fi
+}
+extend_root_lv
+
 # ------------------------------------------------------------------ start
 mkdir -p "$DEPLOY_DIR"/{data,frigate/config,frigate/media,mosquitto/data,caddy/data,caddy/config}
 cd "$DEPLOY_DIR"
