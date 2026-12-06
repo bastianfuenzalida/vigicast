@@ -1,3 +1,4 @@
+import { writeFileAtomic } from './atomic.js';
 import {
   createCipheriv,
   createDecipheriv,
@@ -67,8 +68,7 @@ export function loadMasterKey(
   const file = path.join(dataDir, 'secret.key');
   if (fs.existsSync(file)) return { key: parseKey(fs.readFileSync(file, 'utf8')), source: 'file' };
   const key = randomBytes(32);
-  fs.mkdirSync(dataDir, { recursive: true });
-  fs.writeFileSync(file, key.toString('hex') + '\n', { mode: 0o600 });
+  writeFileAtomic(file, key.toString('hex') + '\n', 0o600);
   return { key, source: 'generated' };
 }
 

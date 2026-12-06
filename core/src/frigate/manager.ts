@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Logger } from 'pino';
+import { cleanupAtomicLeftovers, writeFileAtomic } from '../lib/atomic.js';
 import type { DB } from '../db/client.js';
 import { frigateConfigVersions, motionMasks, recorders, zones } from '../db/schema.js';
 import type { CameraService, RecorderRow } from '../cameras/service.js';
@@ -184,12 +185,14 @@ export class FrigateManager {
 
   /** First boot: write a config so Frigate can start, without restarting anything. */
   ensureInitialConfig() {
-    if (fs.existsSync(this.configFile)) return;
-    fs.mkdirSync(this.opts.configDir, { recursive: true });
+    // leftovers of a write interrupted by a power cut (the real file is intact: see atomic.ts)
+    cleanupAtomicLeftovers(this.opts.configDir, 'config.yml');
+    cleanupAtomicLeftovers(this.opts.configDir, 'config.backup.yml');
+    if (fs.existsSync(this.configFile) && fs.statSync(this.configFile).size > 0) return;
     // If cameras are not ready yet (e.g. missing detect size) start Frigate with the placeholder.
     const yaml =
       this.generate().yaml ?? generateFrigateConfig({ ...this.buildInput().input, cameras: [] });
-    fs.writeFileSync(this.configFile, yaml, { mode: 0o600 });
+    writeFileAtomic(this.configFile, yaml, 0o600);
     this.db
       .insert(frigateConfigVersions)
       .values({ yaml, status: 'applied', message: 'initial' })
@@ -249,11 +252,9 @@ export class FrigateManager {
     const previous = fs.existsSync(this.configFile)
       ? fs.readFileSync(this.configFile, 'utf8')
       : null;
-    fs.mkdirSync(this.opts.configDir, { recursive: true });
-    if (previous !== null)
-      fs.writeFileSync(path.join(this.opts.configDir, 'config.backup.yml'), previous, {
-        mode: 0o600,
-      });
+    if (previous !== null) {
+      writeFileAtomic(path.join(this.opts.configDir, 'config.backup.yml'), previous, 0o600);
+    }
     const row = this.db
       .insert(frigateConfigVersions)
       .values({ yaml, status: 'pending', userId })
@@ -296,7 +297,7 @@ export class FrigateManager {
     }
     if (!savedViaApi) {
       // Frigate is down or the API failed: write the file; the container restart policy picks it up.
-      fs.writeFileSync(this.configFile, yaml, { mode: 0o600 });
+      writeFileAtomic(this.configFile, yaml, 0o600);
       await fetch(`${this.opts.frigateUrl}/api/restart`, {
         method: 'POST',
         signal: AbortSignal.timeout(5000),
@@ -325,7 +326,7 @@ export class FrigateManager {
     }
 
     if (previous !== null) {
-      fs.writeFileSync(this.configFile, previous, { mode: 0o600 });
+      writeFileAtomic(this.configFile, previous, 0o600);
       await fetch(`${this.opts.frigateUrl}/api/restart`, {
         method: 'POST',
         signal: AbortSignal.timeout(5000),
