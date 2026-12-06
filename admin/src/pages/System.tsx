@@ -9,7 +9,6 @@ import {
   Dot,
   Field,
   fmtAgo,
-  fmtBytes,
   fmtDate,
   Loading,
   PageHeader,
@@ -19,6 +18,7 @@ import {
 } from '../ui';
 import { timeZones } from './Setup';
 import { MqttAlert } from '../components/MqttAlert';
+import { DiskAlert, StorageCard } from '../components/StorageCard';
 
 type Tab = 'status' | 'frigate' | 'settings' | 'events' | 'audit';
 
@@ -62,6 +62,7 @@ function StatusTab() {
     <div className="grid gap-6 lg:grid-cols-2">
       <div className="lg:col-span-2 -mb-6 empty:hidden">
         <MqttAlert status={s} />
+        <DiskAlert storage={s.storage} />
       </div>
       <div className="card p-5">
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
@@ -99,8 +100,6 @@ function StatusTab() {
               </div>
             )}
           </dd>
-          <dt className="text-slate-500">{t('dashboard.disk')}</dt>
-          <dd>{s.disk ? `${fmtBytes(s.disk.freeBytes)} / ${fmtBytes(s.disk.totalBytes)}` : '—'}</dd>
           <dt className="text-slate-500">{t('system.license')}</dt>
           <dd>
             <Badge color={s.license.state === 'valid' ? 'green' : 'slate'}>
@@ -109,6 +108,9 @@ function StatusTab() {
             <div className="mt-1 text-xs text-slate-500">{t('system.licenseNotEnforced')}</div>
           </dd>
         </dl>
+      </div>
+      <div className="lg:col-span-2">
+        <StorageCard storage={s.storage} onChanged={() => st.reload()} />
       </div>
       <div className="card p-5">
         <h3 className="mb-3 font-semibold">{t('system.triggers')}</h3>
@@ -373,6 +375,8 @@ function SettingsTab() {
             accentColor: f.branding.accentColor,
           },
           retentionDays: f.retentionDays,
+          snapshotRetentionDays: f.snapshotRetentionDays,
+          maxContentGb: f.maxContentGb,
           maxUploadMb: f.maxUploadMb,
           defaultImageSeconds: f.defaultImageSeconds,
           ...(license ? { licenseKey: license } : {}),
@@ -434,6 +438,25 @@ function SettingsTab() {
               className="input"
               value={f.retentionDays}
               onChange={(e) => setF({ ...f, retentionDays: Number(e.target.value) })}
+            />
+          </Field>
+          <Field label={t('system.snapshotRetentionDays')}>
+            <input
+              type="number"
+              min={0.25}
+              step={0.25}
+              className="input"
+              value={f.snapshotRetentionDays}
+              onChange={(e) => setF({ ...f, snapshotRetentionDays: Number(e.target.value) })}
+            />
+          </Field>
+          <Field label={t('system.maxContentGb')} hint={t('system.maxContentGbHint')}>
+            <input
+              type="number"
+              min={0}
+              className="input"
+              value={f.maxContentGb}
+              onChange={(e) => setF({ ...f, maxContentGb: Number(e.target.value) })}
             />
           </Field>
           <Field label={t('system.maxUploadMb')}>

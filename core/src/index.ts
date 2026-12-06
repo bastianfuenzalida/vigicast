@@ -18,6 +18,7 @@ import { PlayerHub } from './players/hub.js';
 import { RuleRuntime } from './rules/runtime.js';
 import { SettingsService } from './settings/service.js';
 import { MqttHealthMonitor } from './system/mqtt-health.js';
+import { StorageService } from './system/storage-service.js';
 import { audit } from './auth/audit.js';
 import { FrigateMqttSource, type ZoneMapEntry } from './triggers/frigate-mqtt.js';
 import { ManualSource } from './triggers/manual.js';
@@ -128,6 +129,13 @@ async function main() {
   const sessions = new SessionStore(db);
 
   const mqttHealth = new MqttHealthMonitor(Date.now());
+  const storage = new StorageService(
+    db,
+    settings,
+    env.dataDir,
+    env.frigateMediaDir,
+    log.child({ mod: 'storage' }),
+  );
   const ctx: AppContext = {
     env,
     version,
@@ -148,6 +156,7 @@ async function main() {
     players,
     media,
     mqttHealth,
+    storage,
   };
 
   // Wiring
@@ -181,6 +190,8 @@ async function main() {
     sessions.purgeExpired();
   };
   housekeeping();
+  // disk / content / snapshots usage every 5 min; level changes (20 % / 10 % free) → audit log
+  storage.start();
   const hk = setInterval(housekeeping, 3600_000);
 
   // MQTT watchdog: without the bus no detection reaches the rules. Alert after 60 s down
@@ -210,6 +221,7 @@ async function main() {
     log.info({ signal }, 'Shutting down');
     clearInterval(hk);
     clearInterval(mqttWatch);
+    storage.stop();
     rules.stop();
     players.close();
     await triggers.stopAll();

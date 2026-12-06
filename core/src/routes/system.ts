@@ -17,15 +17,6 @@ import { go2rtcWsEndpoint } from '../live/proxy.js';
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
-async function diskUsage(dir: string) {
-  try {
-    const s = await fs.promises.statfs(dir);
-    return { totalBytes: s.blocks * s.bsize, freeBytes: s.bavail * s.bsize };
-  } catch {
-    return null;
-  }
-}
-
 async function reachable(url: string): Promise<{ ok: boolean; status?: number; error?: string }> {
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
@@ -91,6 +82,8 @@ export function systemRoutes(app: FastifyInstance, ctx: AppContext) {
             })
             .partial(),
           retentionDays: z.number().int().min(1).max(365),
+          snapshotRetentionDays: z.number().min(0.25).max(365),
+          maxContentGb: z.number().min(0).max(10_000),
           maxUploadMb: z.number().int().min(1).max(10_000),
           defaultImageSeconds: z.number().int().min(1).max(3600),
           licenseKey: z.string().max(4000).nullable(),
@@ -145,15 +138,39 @@ export function systemRoutes(app: FastifyInstance, ctx: AppContext) {
     return { ok: true };
   });
 
+  // ------------------------------------------------------------------ storage
+
+  app.post('/api/system/storage/refresh', { preHandler: requireAdmin }, async () =>
+    ctx.storage.refresh(),
+  );
+
+  /** Deletes Frigate events + snapshots older than N days (default: snapshot retention). */
+  app.post('/api/system/snapshots/cleanup', { preHandler: requireAdmin }, async (req) => {
+    const b = parse(
+      z.object({ olderThanDays: z.number().min(0).max(365).optional() }),
+      req.body ?? {},
+    );
+    const days = b.olderThanDays ?? ctx.settings.get().snapshotRetentionDays;
+    let result;
+    try {
+      result = await ctx.frigate.cleanupSnapshots(days);
+    } catch (e) {
+      throw badRequest('frigate_unreachable', (e as Error).message);
+    }
+    audit(ctx.db, req, 'snapshots_cleanup', 'frigate', null, { olderThanDays: days, ...result });
+    const storage = await ctx.storage.refresh();
+    return { ...result, olderThanDays: days, storage };
+  });
+
   // ------------------------------------------------------------------ status
 
   app.get('/api/system/status', { preHandler: requireUser }, async () => {
-    const [frigateVersion, stats, disk, go2rtc] = await Promise.all([
+    const [frigateVersion, stats, go2rtc] = await Promise.all([
       ctx.frigate.version(),
       ctx.frigate.stats(),
-      diskUsage(ctx.env.dataDir),
       go2rtcStatus(ctx.env),
     ]);
+    const storage = ctx.storage.get() ?? (await ctx.storage.refresh());
     const s = ctx.settings.get();
     const camStats = (stats?.cameras ?? {}) as Record<
       string,
@@ -192,7 +209,8 @@ export function systemRoutes(app: FastifyInstance, ctx: AppContext) {
         online: ctx.players.onlineCount(),
         pendingPairing: ctx.players.pendingCodes().length,
       },
-      disk,
+      disk: storage.disk,
+      storage,
       license: checkLicense(s.license.key, s.installationId, ctx.env.LICENSE_PUBLIC_KEY),
     };
   });

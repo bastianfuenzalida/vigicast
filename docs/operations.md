@@ -78,3 +78,56 @@ encenderla. Comprueba además que `deploy/frigate/config/config.yml` no quedó v
 wc -c deploy/frigate/config/config.yml   # > 0
 ls -a deploy/frigate/config/ | grep '\.tmp-' || echo "sin temporales"
 ```
+
+## Disco lleno
+
+### Qué protege el disco automáticamente
+
+| Qué                            | Límite / retención                                                                                                                                 | Dónde se configura                                  |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| Logs de los contenedores       | 3 × 10 MB por servicio (`logging` en el compose)                                                                                                   | `deploy/docker-compose.yml`                         |
+| Snapshots de Frigate           | Solo cámaras con reglas habilitadas, solo al entrar a las zonas de esas reglas (`required_zones`) y solo de objetos que disparan; retención 3 días | Sistema → Ajustes → «Retención de snapshots»        |
+| Log de detecciones de VigiCast | 7 días (limpieza cada hora)                                                                                                                        | Sistema → Ajustes → «Retención de detecciones»      |
+| Contenido subido               | 20 GB en total; además se rechaza toda subida si quedan < 1 GB libres                                                                              | Sistema → Ajustes → «Límite total de contenido»     |
+| Imágenes Docker                | `update.sh` borra imágenes huérfanas y caché de build de más de 72 h                                                                               | —                                                   |
+| Actualización                  | `update.sh` aborta si hay < 2 GB libres                                                                                                            | `MIN_FREE_GB=3 ./deploy/update.sh` para otro mínimo |
+
+Frigate 0.17.2 no permite limitar snapshots por tipo de objeto: los objetos que no disparan reglas se
+guardan con retención 0 y su limpieza interna (cada 5 min) los borra en la siguiente pasada.
+
+**Sistema → Estado → Almacenamiento** muestra el uso del disco (amarillo < 20 % libre, rojo < 10 %), el
+contenido, los snapshots (con el más antiguo, para verificar que la retención se aplica) y el log de
+detecciones. Los cambios de nivel quedan en **Sistema → Auditoría** (`disk_warning`, `disk_critical`,
+`disk_ok`). El valor se mide cada 5 minutos.
+
+### Diagnóstico
+
+```bash
+df -h /                                        # espacio total / libre
+docker system df                               # imágenes, contenedores, volúmenes y caché de build
+sudo du -xh --max-depth=1 / 2>/dev/null | sort -h | tail -15
+cd ~/vigicast/deploy
+sudo du -sh data/media frigate/media/clips frigate/media/* data/vigicast.db* 2>/dev/null
+sudo du -sh /var/lib/docker/containers/*/*-json.log 2>/dev/null | sort -h | tail -5   # logs
+```
+
+### Limpieza (de menos a más agresiva)
+
+1. **Snapshots:** Sistema → Estado → «Limpiar snapshots antiguos» (o baja la retención en Ajustes y
+   pulsa el botón: borra a través de Frigate, sin dejar registros rotos).
+2. **Docker:** `docker image prune -f && docker builder prune -f`. Si sigue lleno:
+   `docker image prune -a -f` (borra **todas** las imágenes sin contenedor; el próximo `update.sh`
+   las vuelve a descargar o construir).
+3. **Contenido:** Contenido → borra videos que no estén en ninguna playlist («En N playlists»).
+4. **Logs del sistema:** `sudo journalctl --vacuum-size=200M`.
+5. **Ampliar el disco:** si la VM usa LVM con espacio sin asignar (instalación por defecto de Ubuntu):
+   ```bash
+   sudo vgs                                     # columna VFree
+   sudo lvextend -r -l +100%FREE "$(findmnt -no SOURCE /)"
+   ```
+   Si el grupo no tiene espacio libre, primero amplía el disco en Proxmox (Hardware → Disk Action →
+   Resize), luego `sudo growpart /dev/sda 3 && sudo pvresize /dev/sda3` y el `lvextend` de arriba
+   (ajusta disco y partición a lo que muestre `lsblk`).
+
+No borres a mano archivos dentro de `deploy/frigate/media/clips`: Frigate los sigue referenciando en su
+base de datos. Usa el botón o baja la retención.

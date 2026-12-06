@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, type Camera, type SystemStatus } from '../api';
 import { useAuth } from '../auth';
 import { MqttAlert } from '../components/MqttAlert';
+import { DiskAlert } from '../components/StorageCard';
 import { useI18n } from '../i18n';
 import {
   Badge,
@@ -75,7 +76,7 @@ export function DashboardPage() {
     },
     {
       label: t('dashboard.disk'),
-      ok: !s.disk || s.disk.freeBytes / s.disk.totalBytes > 0.1,
+      ok: !s.disk || s.disk.level !== 'critical',
       value: s.disk ? `${fmtBytes(s.disk.freeBytes)} / ${fmtBytes(s.disk.totalBytes)}` : '—',
     },
   ];
@@ -84,6 +85,7 @@ export function DashboardPage() {
     <>
       <PageHeader title={t('dashboard.title')} />
       <MqttAlert status={s} />
+      <DiskAlert storage={s.storage} />
       {isAdmin && (s.frigate.blockingErrors > 0 || s.frigate.configModified) && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">
           ⚠ {s.frigate.configModified ? t('system.configModified') : t('system.blocking')}

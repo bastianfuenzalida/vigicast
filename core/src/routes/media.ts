@@ -5,7 +5,8 @@ import type { AppContext } from '../context.js';
 import { media, playlistItems } from '../db/schema.js';
 import { audit } from '../auth/audit.js';
 import { currentUser, requireUser } from '../auth/guards.js';
-import { badRequest, notFound } from '../lib/errors.js';
+import { badRequest, HttpError, notFound } from '../lib/errors.js';
+import { diskUsage } from '../system/storage.js';
 import type { MediaRow } from '../media/service.js';
 import { getId, parse } from './util.js';
 
@@ -45,7 +46,17 @@ export function mediaRoutes(app: FastifyInstance, ctx: AppContext) {
 
   /** multipart/form-data, field "file". Size limit from settings.maxUploadMb. */
   app.post('/api/media', { preHandler: requireUser }, async (req) => {
-    const limit = ctx.settings.get().maxUploadMb * 1024 * 1024;
+    const s = ctx.settings.get();
+    const quota = s.maxContentGb > 0 ? s.maxContentGb * 1024 ** 3 : null;
+    // refuse early: content quota already used, or the disk is almost full
+    if (quota !== null && ctx.storage.contentBytes() >= quota) {
+      throw new HttpError(413, 'content_quota_exceeded');
+    }
+    const disk = await diskUsage(ctx.env.dataDir);
+    if (disk && disk.freeBytes < ctx.env.MIN_FREE_UPLOAD_MB * 1024 * 1024) {
+      throw new HttpError(507, 'disk_full');
+    }
+    const limit = s.maxUploadMb * 1024 * 1024;
     const file = await req.file({ limits: { fileSize: limit, files: 1 } });
     if (!file) throw badRequest('no_file');
     const row = await ctx.media.ingest(
@@ -54,6 +65,11 @@ export function mediaRoutes(app: FastifyInstance, ctx: AppContext) {
       file.mimetype,
       currentUser(req).id,
     );
+    // the upload size is only known now: undo it if it pushed the total over the quota
+    if (quota !== null && ctx.storage.contentBytes() > quota) {
+      ctx.media.remove(row);
+      throw new HttpError(413, 'content_quota_exceeded');
+    }
     audit(ctx.db, req, 'upload', 'media', row.id, { name: row.originalName, size: row.sizeBytes });
     return mediaView(row);
   });

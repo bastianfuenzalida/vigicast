@@ -24,6 +24,10 @@ const schema = z.object({
   GO2RTC_WS_URL: str(),
   /** Directory shared with Frigate's /config volume. */
   FRIGATE_CONFIG_DIR: str('./data/frigate-config'),
+  /** Frigate's /media/frigate, mounted read-only in core to measure snapshots (clips/). */
+  FRIGATE_MEDIA_DIR: str('./data/frigate-media'),
+  /** Uploads are refused when the disk has less free space than this (MB). */
+  MIN_FREE_UPLOAD_MB: z.preprocess(emptyToUndef, z.coerce.number().int().min(0).default(1024)),
   FRIGATE_CONFIG_VERSION: str('0.17-0'),
   /**
    * Max simultaneous annotated (MJPEG) streams per camera; each one costs Frigate CPU.
@@ -50,6 +54,7 @@ export type Env = z.infer<typeof schema> & {
   dbFile: string;
   mediaDir: string;
   frigateConfigDir: string;
+  frigateMediaDir: string;
   adminDir: string;
   playerDir: string;
 };
@@ -63,6 +68,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     dbFile: path.join(dataDir, 'vigicast.db'),
     mediaDir: path.join(dataDir, 'media'),
     frigateConfigDir: path.resolve(parsed.FRIGATE_CONFIG_DIR),
+    frigateMediaDir: path.resolve(parsed.FRIGATE_MEDIA_DIR),
     adminDir: path.resolve(parsed.ADMIN_DIR),
     playerDir: path.resolve(parsed.PLAYER_DIR),
   };

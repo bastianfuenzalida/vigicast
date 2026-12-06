@@ -257,6 +257,8 @@ export interface Settings {
   };
   detector: { type: string; hwaccel: string; cpuThreads: number };
   retentionDays: number;
+  snapshotRetentionDays: number;
+  maxContentGb: number;
   maxUploadMb: number;
   defaultImageSeconds: number;
   installationId: string;
@@ -271,6 +273,14 @@ export interface TriggerStatus {
   lastEventAt: number | null;
   error?: string | null;
   details?: Record<string, unknown>;
+}
+
+export interface StorageInfo {
+  at: number;
+  disk: { totalBytes: number; freeBytes: number; level: 'ok' | 'warn' | 'critical' } | null;
+  content: { bytes: number; files: number; limitBytes: number | null };
+  snapshots: { bytes: number; files: number; oldest: number | null; retentionDays: number } | null;
+  detections: { rows: number; oldest: number | null; retentionDays: number };
 }
 
 export interface SystemStatus {
@@ -308,6 +318,7 @@ export interface SystemStatus {
     detectionFps: number | null;
   }[];
   screens: { online: number; pendingPairing: number };
-  disk: { totalBytes: number; freeBytes: number } | null;
+  disk: { totalBytes: number; freeBytes: number; level: 'ok' | 'warn' | 'critical' } | null;
+  storage: StorageInfo;
   license: { state: string; enforced: boolean; reason?: string; payload?: { licensee?: string } };
 }
