@@ -95,7 +95,12 @@ editar → npm test / lint / build  →  git push            →       cd ~/vigi
 1. Aborta con un mensaje claro si hay cambios locales sin commitear en archivos versionados
    (`deploy/.env`, `deploy/data` y la config generada de Frigate están en `.gitignore` y no cuentan).
 2. `git pull --ff-only`, `docker compose build core`, `docker compose up -d`.
-3. Muestra `docker compose ps` y las últimas 50 líneas de log de `core` y `frigate`.
+3. Aplica el compose completo a los 4 servicios (`docker compose up -d --remove-orphans`, que solo
+   recrea los contenedores cuya configuración o imagen cambió) e indica cuáles se recrearon.
+4. Borra imágenes huérfanas y caché de build de más de 72 h.
+5. Espera hasta 90 s a que los 4 servicios estén `healthy` (`HEALTH_WAIT_S` para otro plazo). Si alguno
+   no lo está, muestra su estado y sus últimas 20 líneas de log y termina con error. Frigate en
+   `starting` (primer arranque, hasta 3 min) solo avisa.
 
 Las migraciones de la base de datos corren solas al arrancar core.
 

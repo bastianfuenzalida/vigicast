@@ -2,7 +2,7 @@
 # Updates a VigiCast server from git. Run ON THE SERVER, from anywhere:
 #   ~/vigicast/deploy/update.sh
 # Steps: check free disk → refuse if there are local changes → git pull → build core → up -d →
-# prune orphaned images / old build cache → status + logs.
+# prune orphaned images / old build cache → wait until all services are healthy (90 s).
 set -euo pipefail
 
 DEPLOY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -66,10 +66,38 @@ info "Variables nuevas de .env.example"
 sync_env "$DEPLOY_DIR/.env" "$REPO_DIR/.env.example"
 
 cd "$DEPLOY_DIR"
+SERVICES=(caddy core frigate mosquitto)
+HEALTH_WAIT_S="${HEALTH_WAIT_S:-90}"
+
+# container id of a service ("" if it does not exist yet)
+cid() { docker compose ps -a -q "$1" 2>/dev/null | head -n1; }
+
+declare -A BEFORE_ID
+for s in "${SERVICES[@]}"; do BEFORE_ID[$s]="$(cid "$s")"; done
+
 info "docker compose build core"
 docker compose build core
-info "docker compose up -d"
+
+# ALL services (no service names): changes in docker-compose.yml (entrypoint, healthcheck,
+# logging, volumes, env) are applied to mosquitto, frigate and caddy too. Compose only recreates
+# the containers whose configuration or image changed.
+info "docker compose up -d --remove-orphans (todos los servicios)"
 docker compose up -d --remove-orphans
+
+RECREATED=()
+for s in "${SERVICES[@]}"; do
+  now="$(cid "$s")"
+  if [[ -z "${BEFORE_ID[$s]}" ]]; then
+    RECREATED+=("$s (nuevo)")
+  elif [[ "$now" != "${BEFORE_ID[$s]}" ]]; then
+    RECREATED+=("$s")
+  fi
+done
+if [[ ${#RECREATED[@]} -gt 0 ]]; then
+  info "Contenedores recreados: ${RECREATED[*]}"
+else
+  info "Ningún contenedor recreado (configuración e imágenes sin cambios)"
+fi
 
 # Only dangling images (previous core builds, now untagged) and build cache older than 3 days:
 # never touches images in use or tagged ones such as Frigate.
@@ -77,11 +105,50 @@ info "Limpieza de imágenes huérfanas y caché de build (> 72 h)"
 docker image prune -f || true
 docker builder prune -f --filter until=72h || true
 
+# health of one service: healthy | starting | unhealthy | running (no healthcheck) | <state>
+svc_health() {
+  local id
+  id="$(cid "$1")"
+  [[ -n "$id" ]] || { echo "missing"; return; }
+  docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id" 2>/dev/null || echo "missing"
+}
+
+info "Esperando hasta ${HEALTH_WAIT_S} s a que los ${#SERVICES[@]} servicios estén healthy…"
+deadline=$((SECONDS + HEALTH_WAIT_S))
+while :; do
+  PENDING=()
+  for s in "${SERVICES[@]}"; do
+    h="$(svc_health "$s")"
+    [[ "$h" == "healthy" ]] || PENDING+=("$s:$h")
+  done
+  [[ ${#PENDING[@]} -eq 0 ]] && break
+  (( SECONDS >= deadline )) && break
+  sleep 5
+done
+
+echo
 info "Estado de los servicios"
 docker compose ps
 echo
-info "Últimas 50 líneas de core"
-docker compose logs --no-color --tail=50 core || true
+
+if [[ ${#PENDING[@]} -eq 0 ]]; then
+  info "Los ${#SERVICES[@]} servicios están healthy ✔"
+  exit 0
+fi
+
+printf '\033[1;33m!!\033[0m Sin estar healthy tras %s s: %s\n' "$HEALTH_WAIT_S" "${PENDING[*]}"
+for p in "${PENDING[@]}"; do
+  s="${p%%:*}"
+  echo
+  info "Últimas 20 líneas de $s (${p#*:})"
+  docker compose logs --no-color --tail=20 "$s" || true
+done
 echo
-info "Últimas 50 líneas de frigate"
-docker compose logs --no-color --tail=50 frigate || true
+if printf '%s\n' "${PENDING[@]}" | grep -q '^frigate:starting$'; then
+  echo "Nota: Frigate puede tardar hasta 3 min en su primer arranque (start_period 180 s)."
+  echo "      Revisa de nuevo con: docker compose ps"
+fi
+# starting = still within its start period: not a failure of the update itself
+if printf '%s\n' "${PENDING[@]}" | grep -qvE ':starting$'; then
+  exit 1
+fi
