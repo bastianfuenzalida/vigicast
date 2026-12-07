@@ -10,6 +10,8 @@ COPY admin/package.json admin/
 RUN npm ci --no-audit --no-fund
 COPY core core
 COPY admin admin
+# the admin build imports player/layout.js (geometry shared with the TV player)
+COPY player player
 RUN npm run build -w admin && npm run build -w core && npm prune --omit=dev && mkdir -p core/node_modules
 
 FROM node:22-bookworm-slim
